@@ -37,7 +37,8 @@ final class N64ProtectedRecords {
             let box = try ChaChaPoly.seal(plaintext, using: key, nonce: nonce,
                 authenticating: metadata(kind: kind, length: plaintext.count))
             sequence += 1
-            return box.ciphertext + box.tag
+            // Materialize a zero-based buffer rather than retaining a CryptoKit Data slice.
+            return Data(Array(box.combined.dropFirst(12)))
         } catch { failed = true; return nil }
     }
 
@@ -46,9 +47,10 @@ final class N64ProtectedRecords {
               (1...Self.maxPayload).contains(length),
               record.count == length + Self.overhead else { failed = true; return nil }
         do {
-            let nonce = try ChaChaPoly.Nonce(data: nonceBytes())
-            let box = try ChaChaPoly.SealedBox(nonce: nonce,
-                ciphertext: record.prefix(length), tag: record.suffix(Self.overhead))
+            // CryptoKit combined format: 12-byte nonce, ciphertext, 16-byte tag.
+            var combined = nonceBytes()
+            combined.append(contentsOf: record)
+            let box = try ChaChaPoly.SealedBox(combined: combined)
             let result = try ChaChaPoly.open(box, using: key,
                 authenticating: metadata(kind: kind, length: length))
             sequence += 1
