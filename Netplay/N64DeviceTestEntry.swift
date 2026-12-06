@@ -102,7 +102,8 @@ enum N64DeviceTestEntry {
         guard enabled, game.type == .n64,
               UIApplication.shared.connectedScenes.filter({ $0 is UIWindowScene }).count == 1 else { return }
         let romURL = game.fileURL
-        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "unknown"
+        guard let build = Bundle.main.object(forInfoDictionaryKey: "DeltaNetplayBuildRevision") as? String,
+              build.count == 40, build.allSatisfy({ $0.isHexDigit }) else { return }
         Task { @MainActor in
             do {
                 let digest = try await Task.detached(priority: .userInitiated) {
