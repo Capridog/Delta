@@ -22,6 +22,12 @@ let guests = SessionBox()
 let ready = DispatchSemaphore(value: 0)
 let queue = DispatchQueue(label: "netplay.continuous-test")
 let secret = N64RoomHandshake.makeRoomSecret()
+let invite = N64RoomInvite.encode(secret)!
+precondition(invite.count == 43)
+let importedSecret = N64RoomInvite.decode(invite)!
+precondition(N64RoomInvite.encode(importedSecret) == invite)
+precondition(N64RoomInvite.decode("123456") == nil)
+precondition(N64RoomInvite.decode(invite + "=") == nil)
 let digest = Data(SHA256.hash(data: Data("continuous fixture".utf8)))
 let parameters = N64TCPTransport.parameters()
 parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
@@ -33,21 +39,27 @@ listener.newConnectionHandler = { connection in
         let session = N64TwoPlayerSession(side: .host, peer: peer, transport: transport,
             sample: { .init(buttons: 128, x: -45, y: 64) },
             onEnd: { print("host ended: \($0)") })!
-        hosts.add(session)
-        ready.signal()
+        N64LaunchBarrier.host(transport: transport) { error in
+            precondition(error == nil)
+            hosts.add(session)
+            ready.signal()
+        }
     }
 }
 listener.stateUpdateHandler = { state in
     if case .ready = state {
         let connection = NWConnection(host: "127.0.0.1", port: listener.port!, using: N64TCPTransport.parameters())
-        N64HandshakeChannel.guest(connection: connection, digest: digest, secret: secret) { result in
+        N64HandshakeChannel.guest(connection: connection, digest: digest, secret: importedSecret) { result in
             guard case .success(let peer) = result else { fatalError("guest handshake: \(result)") }
             let transport = N64SecureTransport(connection: connection, peer: peer, side: .guest)
             let session = N64TwoPlayerSession(side: .guest, peer: peer, transport: transport,
                 sample: { .init(buttons: 64, x: 30, y: -50) },
                 onEnd: { print("guest ended: \($0)") })!
-            guests.add(session)
-            ready.signal()
+            N64LaunchBarrier.guest(transport: transport) { error in
+                precondition(error == nil)
+                guests.add(session)
+                ready.signal()
+            }
         }
     } else if case .failed(let error) = state { fatalError("listener: \(error)") }
 }
