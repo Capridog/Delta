@@ -20,6 +20,11 @@ jobs:
           set -o pipefail
           xcrun swiftc -swift-version 6 Netplay/N64FrameGate.swift Netplay/Tests/main.swift -o "$RUNNER_TEMP/netplay-tests"
           "$RUNNER_TEMP/netplay-tests" | tee netplay-tests.log
+      - name: Compile and run packet protocol tests
+        run: |
+          set -o pipefail
+          xcrun swiftc -swift-version 6 Netplay/N64FrameGate.swift Netplay/N64InputPacket.swift Netplay/PacketTests/main.swift -o "$RUNNER_TEMP/netplay-packet-tests"
+          "$RUNNER_TEMP/netplay-packet-tests" | tee netplay-packets.log
       - name: Inspect pinned N64 core integration points
         run: |
           git config --global url.https://github.com/.insteadOf git@github.com:
@@ -34,6 +39,7 @@ jobs:
             echo '=== DeltaCore scheduling ==='
             git -C Cores/DeltaCore grep -n -i -E 'runFrame|executeFrame|activateInput|deactivateInput|frameDuration|emulationQueue' -- '*.swift' '*.h' '*.m' '*.mm' || true
           } > netplay-core-audit.txt
+          cat netplay-core-audit.txt
       - name: Upload test and source audit
         if: always()
         uses: actions/upload-artifact@v4
@@ -41,5 +47,6 @@ jobs:
           name: netplay-prototype-diagnostics
           path: |
             netplay-tests.log
+            netplay-packets.log
             netplay-core-audit.txt
           if-no-files-found: ignore
