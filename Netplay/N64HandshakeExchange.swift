@@ -69,6 +69,7 @@ enum N64HandshakeExchange {
         private var used = false
         private(set) var trafficKeys: N64RoomHandshake.TrafficKeys?
         var assignedSlot: UInt8 { context.guestSlot }
+        var playerCount: UInt8 { context.playerCount }
         var session: UInt64 { context.session }
 
         init?(hello: Data, expectedDigest: Data, secret: SymmetricKey) {
