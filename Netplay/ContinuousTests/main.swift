@@ -17,6 +17,42 @@ final class SessionBox: @unchecked Sendable {
         return sessions
     }
 }
+// Vary all input fields on every frame. Independent counters detect
+// accidental resampling, dropped frames and controller-slot swaps.
+final class InputSequence: @unchecked Sendable {
+    private let lock = NSLock()
+    private var next: UInt64 = 0
+    private let slot: UInt8
+    init(slot: UInt8) { self.slot = slot }
+
+    static func controls(frame: UInt64, slot: UInt8) -> N64TwoPlayerSession.Controls {
+        let offset = UInt64(slot) * 17
+        return .init(buttons: UInt16((frame * 37 + offset * 29) & 0x3FFF),
+                     x: Int8(Int((frame * 7 + offset) % 161) - 80),
+                     y: Int8(Int((frame * 11 + offset * 3) % 161) - 80))
+    }
+
+    func sample() -> N64TwoPlayerSession.Controls {
+        lock.lock()
+        defer { lock.unlock() }
+        let controls = Self.controls(frame: next, slot: slot)
+        next += 1
+        return controls
+    }
+
+    static func expected(frame: UInt64) -> Data {
+        var bytes: [UInt8] = []
+        for slot: UInt8 in [0, 1] {
+            let c = controls(frame: frame, slot: slot)
+            bytes += [UInt8(c.buttons >> 8), UInt8(c.buttons & 0xFF),
+                      UInt8(bitPattern: c.x), UInt8(bitPattern: c.y)]
+        }
+        return Data(bytes)
+    }
+}
+
+let hostInputs = InputSequence(slot: 0)
+let guestInputs = InputSequence(slot: 1)
 let hosts = SessionBox()
 let guests = SessionBox()
 let ready = DispatchSemaphore(value: 0)
@@ -39,7 +75,7 @@ hostRoom.host(listener: listener, digest: digest, secret: secret, onListening: {
     guestRoom.join(connection: connection, digest: digest, secret: importedSecret) { result in
         guard case .success(let connected) = result else { fatalError("guest room: \(result)") }
         let session = N64TwoPlayerSession(side: .guest, peer: connected.peer, transport: connected.transport,
-            sample: { .init(buttons: 64, x: 30, y: -50) },
+            sample: { guestInputs.sample() },
             onEnd: { print("guest ended: \($0)") })!
         N64LaunchBarrier.guest(transport: connected.transport) { error in
             precondition(error == nil)
@@ -50,7 +86,7 @@ hostRoom.host(listener: listener, digest: digest, secret: secret, onListening: {
 }, completion: { result in
     guard case .success(let connected) = result else { fatalError("host room: \(result)") }
     let session = N64TwoPlayerSession(side: .host, peer: connected.peer, transport: connected.transport,
-        sample: { .init(buttons: 128, x: -45, y: 64) },
+        sample: { hostInputs.sample() },
         onEnd: { print("host ended: \($0)") })!
     N64LaunchBarrier.host(transport: connected.transport) { error in
         precondition(error == nil)
@@ -64,32 +100,32 @@ let host = hosts.all()[0]
 let guest = guests.all()[0]
 host.start()
 guest.start()
-let expected = Data([0,128,211,64,0,64,30,206])
+let targetFrames: UInt64 = 600
 var hostCount: UInt64 = 0
 var guestCount: UInt64 = 0
-let deadline = Date().addingTimeInterval(15)
-while hostCount < 120 || guestCount < 120 {
+let deadline = Date().addingTimeInterval(30)
+while hostCount < targetFrames || guestCount < targetFrames {
     precondition(Date() < deadline, "session stalled")
-    if hostCount < 120 {
+    if hostCount < targetFrames {
         switch host.mailbox.poll() {
         case .waiting: break
         case .frame(let number, let data):
-            precondition(number == hostCount && data == expected)
+            precondition(number == hostCount && data == InputSequence.expected(frame: number), "host frame mismatch")
             hostCount += 1
         case .stopped: fatalError("host mailbox stopped")
         }
     }
-    if guestCount < 120 {
+    if guestCount < targetFrames {
         switch guest.mailbox.poll() {
         case .waiting: break
         case .frame(let number, let data):
-            precondition(number == guestCount && data == expected)
+            precondition(number == guestCount && data == InputSequence.expected(frame: number), "guest frame mismatch")
             guestCount += 1
         case .stopped: fatalError("guest mailbox stopped")
         }
     }
     // Simulate a consumer slower than the producer and varying frame intervals.
-    Thread.sleep(forTimeInterval: 0.004)
+    Thread.sleep(forTimeInterval: hostCount % 7 == 0 ? 0.012 : 0.002)
 }
 // Only one participant leaves. The other must detect the disconnect even
 // if its last frame is sitting in a full mailbox.
@@ -100,4 +136,4 @@ while !host.mailbox.isStopped || !guest.mailbox.isStopped {
     precondition(Date() < shutdown, "shutdown stalled")
     Thread.sleep(forTimeInterval: 0.005)
 }
-print("Continuous encrypted session passed: 120 matching frames on both mailboxes, backpressure, unilateral disconnect")
+print("Continuous encrypted session passed: 600 changing matching frames on both mailboxes, backpressure, unilateral disconnect")
