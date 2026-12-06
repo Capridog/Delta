@@ -45,6 +45,11 @@ jobs:
           set -o pipefail
           xcrun swiftc -swift-version 6 Netplay/N64RoomHandshake.swift Netplay/N64HandshakeExchange.swift Netplay/ExchangeTests/main.swift -o "$RUNNER_TEMP/netplay-exchange-tests"
           "$RUNNER_TEMP/netplay-exchange-tests" | tee netplay-exchange.log
+      - name: Compile and run TCP authentication channel tests
+        run: |
+          set -o pipefail
+          xcrun swiftc -swift-version 6 Netplay/N64FrameGate.swift Netplay/N64InputPacket.swift Netplay/N64TCPTransport.swift Netplay/N64RoomHandshake.swift Netplay/N64HandshakeExchange.swift Netplay/N64HandshakeChannel.swift Netplay/ChannelTests/main.swift -o "$RUNNER_TEMP/netplay-channel-tests"
+          "$RUNNER_TEMP/netplay-channel-tests" | tee netplay-channel.log
       - name: Compile and run lobby state tests
         run: |
           set -o pipefail
@@ -96,6 +101,7 @@ jobs:
             netplay-discovery.log
             netplay-handshake.log
             netplay-exchange.log
+            netplay-channel.log
             netplay-lobby.log
             netplay-lobby-ui.log
             netplay-session.log
