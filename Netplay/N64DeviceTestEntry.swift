@@ -33,6 +33,18 @@ final class N64DeviceTestController: DeltaCore.GameViewController, GameViewContr
         modalPresentationStyle = .fullScreen
     }
 
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        automaticallyPausesWhileInactive = true
+        controllerView.playerIndex = 0
+        NotificationCenter.default.addObserver(self, selector: #selector(endOnBackground),
+            name: UIApplication.didEnterBackgroundNotification, object: nil)
+    }
+
+    @objc private func endOnBackground() {
+        closeSession()
+    }
+
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         guard !started, !closing else { return }
@@ -99,8 +111,14 @@ enum N64DeviceTestEntry {
     }
 
     static func presentRoom(for game: Game, from presenter: UIViewController) {
-        guard enabled, game.type == .n64,
-              UIApplication.shared.connectedScenes.filter({ $0 is UIWindowScene }).count == 1 else { return }
+        guard enabled, game.type == .n64 else { return }
+        guard UIApplication.shared.connectedScenes.filter({ $0 is UIWindowScene }).count == 1 else {
+            let alert = UIAlertController(title: "Close other Delta windows",
+                message: "Experimental multiplayer requires one active window.", preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "OK", style: .default))
+            presenter.present(alert, animated: true)
+            return
+        }
         let romURL = game.fileURL
         guard let build = Bundle.main.object(forInfoDictionaryKey: "DeltaNetplayBuildRevision") as? String,
               build.count == 40, build.allSatisfy({ $0.isHexDigit }) else { return }
