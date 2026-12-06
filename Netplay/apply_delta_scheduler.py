@@ -99,5 +99,45 @@ replace_once("    func deactivate(_ cheat: CheatProtocol)\n    {", """    func d
     {
         guard !self.isExperimentalNetplayActive else { return }""")
 replace_once("                let frameDuration = self.deltaCore.emulatorBridge.frameDuration / self.rate", """                let frameDuration = self.deltaCore.emulatorBridge.frameDuration / (netplayStep == nil ? self.rate : 1.0)""")
+# Register the transition observer before changing state or dispatching the
+# loop. In lockstep there may be no rendered frame during startup.
+old = "        self.runGameLoop()\n        self.waitForFrameUpdate()"
+if source.count(old) != 2:
+    raise SystemExit("Unexpected start/resume transition anchors")
+source = source.replace(old, "        self.runGameLoopAndWait()")
+replace_once("""        self._state = .stopped
+        defer { self.state = self._state }
+        
+        if isRunning
+        {
+            self.waitForFrameUpdate()
+        }""", """        defer { self.state = self._state }
+        if isRunning
+        {
+            self.waitForFrameTransition { self._state = .stopped }
+        }
+        else
+        {
+            self._state = .stopped
+        }""")
+replace_once("""        self._state = .paused
+        defer { self.state = self._state }
+        
+        self.waitForFrameUpdate()""", """        defer { self.state = self._state }
+        self.waitForFrameTransition { self._state = .paused }""")
+replace_once("""    private func waitForFrameUpdate()
+    {""", """    private func runGameLoopAndWait()
+    {
+        self.waitForFrameTransition { self.runGameLoop() }
+    }
+
+    private func waitForFrameTransition(_ transition: () -> Void)
+    {""")
+replace_once("""        semaphore.wait()
+
+        NotificationCenter.default.removeObserver(token, name: EmulatorCore.didUpdateFrameNotification, object: self)""", """        transition()
+        semaphore.wait()
+
+        NotificationCenter.default.removeObserver(token, name: EmulatorCore.didUpdateFrameNotification, object: self)""")
 path.write_text(source)
 print("Applied opt-in scheduler frame hook; default local path preserved")
