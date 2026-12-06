@@ -1,0 +1,58 @@
+name: Netplay baseline (unsigned)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  baseline:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+          persist-credentials: false
+      - name: Fetch pinned emulator cores
+        run: |
+          git config --global url.https://github.com/.insteadOf git@github.com:
+          git config --global --add url.https://github.com/.insteadOf ssh://git@github.com/
+          git submodule update --init --recursive
+          git lfs pull
+          git submodule foreach --recursive 'git lfs pull'
+          git submodule status --recursive
+      - name: Prepare build dependencies
+        run: |
+          xcodebuild -version
+          xcodebuild -showsdks
+          brew install mogenerator
+          pod --version
+          pod install --deployment
+      - name: Adapt build scripts for unsigned CI only
+        run: |
+          python3 - <<'PY'
+          import pathlib, shutil
+          project = pathlib.Path("Delta.xcodeproj/project.pbxproj")
+          text = project.read_text()
+          tool = shutil.which("mogenerator")
+          assert tool and "/opt/homebrew/bin/mogenerator" in text
+          project.write_text(text.replace("/opt/homebrew/bin/mogenerator", tool))
+          script = pathlib.Path("Systems/build.sh")
+          text = script.read_text()
+          assert "BITCODE_GENERATION_MODE=bitcode" in text
+          script.write_text(text.replace("BITCODE_GENERATION_MODE=bitcode", "CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO COMPILER_INDEX_STORE_ENABLE=NO"))
+          PY
+      - name: Compile Delta for iOS devices
+        shell: bash
+        run: |
+          set -o pipefail
+          xcodebuild -workspace Delta.xcworkspace -scheme Delta -configuration Release -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/DeltaBuild" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO COMPILER_INDEX_STORE_ENABLE=NO build 2>&1 | tee baseline-build.log
+      - name: Save build diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: delta-baseline-log
+          path: baseline-build.log
+          if-no-files-found: ignore
