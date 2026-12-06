@@ -8,6 +8,7 @@ on:
       - 'Netplay/apply_n64_bridge.py'
       - 'Netplay/apply_delta_scheduler.py'
       - 'Netplay/N64FrameMailbox.swift'
+      - 'Netplay/N64TwoPlayerSession.swift'
       - 'Netplay/apply_app_target.rb'
       - 'Netplay/N64NativeFrameAdapter.swift'
       - '.github/workflows/netplay-native-bridge.yml'
@@ -17,7 +18,7 @@ permissions:
 
 concurrency:
   group: netplay-native-integration-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   baseline:
