@@ -34,6 +34,8 @@ enum N64LaunchBarrier {
     enum Failure: Error { case invalidMessage }
 
     private static let kind: UInt8 = 3
+    // Allow the other player time to confirm and prepare their emulator.
+    private static let readinessTimeout: TimeInterval = 60
     private static let proposal: [UInt8] = [0x44,0x4E,0x53,1,1]
     private static let acknowledgement: [UInt8] = [0x44,0x4E,0x53,1,2]
     private static let commit: [UInt8] = [0x44,0x4E,0x53,1,3]
@@ -41,7 +43,7 @@ enum N64LaunchBarrier {
     static func host(transport: N64SecureTransport, completion: @escaping @Sendable (Error?) -> Void) {
         transport.send(proposal, kind: kind) { error in
             if let error { transport.close(); completion(error); return }
-            transport.receive(kind: kind, length: acknowledgement.count) { result in
+            transport.receive(kind: kind, length: acknowledgement.count, timeout: readinessTimeout) { result in
                 switch result {
                 case .failure(let error): transport.close(); completion(error)
                 case .success(let bytes):
@@ -58,7 +60,7 @@ enum N64LaunchBarrier {
     }
 
     static func guest(transport: N64SecureTransport, completion: @escaping @Sendable (Error?) -> Void) {
-        transport.receive(kind: kind, length: proposal.count) { result in
+        transport.receive(kind: kind, length: proposal.count, timeout: readinessTimeout) { result in
             switch result {
             case .failure(let error): transport.close(); completion(error)
             case .success(let bytes):
