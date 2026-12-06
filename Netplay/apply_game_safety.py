@@ -35,3 +35,29 @@ replace_exact("""    private func load(_ saveState: SaveStateProtocol)
         guard self.emulatorCore?.isExperimentalNetplayActive != true else { return }""")
 path.write_text(source)
 print("Applied app-level lockstep save-state and speed restrictions")
+
+# Expose the N64 library action only in explicitly enabled device-test builds.
+path = Path("Delta/Game Selection/GameCollectionViewController.swift")
+source = path.read_text()
+replace_exact("""            var actions = openActions + [favoriteAction, renameAction, changeArtworkAction, shareAction, settingsMenu, savesMenu, deleteAction]""",
+"""            var actions = openActions + [favoriteAction, renameAction, changeArtworkAction, shareAction, settingsMenu, savesMenu, deleteAction]
+            if N64DeviceTestEntry.enabled, game.type == .n64, self.activeEmulatorCore == nil
+            {
+                let multiplayer = UIAction(title: "N64 Multiplayer (Experimental)", image: UIImage(systemName: "person.2")) { [weak self] _ in
+                    guard let self, self.activeEmulatorCore == nil else { return }
+                    do
+                    {
+                        try self.validateLaunchingGame(game, ignoringErrors: [])
+                        N64DeviceTestEntry.presentRoom(for: game, from: self)
+                    }
+                    catch
+                    {
+                        let alert = UIAlertController(title: "Cannot start multiplayer", message: error.localizedDescription, preferredStyle: .alert)
+                        alert.addAction(UIAlertAction(title: "OK", style: .default))
+                        self.present(alert, animated: true)
+                    }
+                }
+                actions.insert(multiplayer, at: 0)
+            }""")
+path.write_text(source)
+print("Applied gated library multiplayer entry")
