@@ -77,10 +77,13 @@ hostRoom.host(listener: listener, digest: digest, secret: secret, onListening: {
         let session = N64TwoPlayerSession(side: .guest, peer: connected.peer, transport: connected.transport,
             sample: { guestInputs.sample() },
             onEnd: { print("guest ended: \($0)") })!
-        N64LaunchBarrier.guest(transport: connected.transport) { error in
-            precondition(error == nil)
-            guests.add(session)
-            ready.signal()
+        // A human may take longer than the five-second gameplay deadline.
+        queue.asyncAfter(deadline: .now() + 6) {
+            N64LaunchBarrier.guest(transport: connected.transport) { error in
+                precondition(error == nil)
+                guests.add(session)
+                ready.signal()
+            }
         }
     }
 }, completion: { result in
