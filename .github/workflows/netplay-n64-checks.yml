@@ -25,6 +25,11 @@ jobs:
           set -o pipefail
           xcrun swiftc -swift-version 6 Netplay/N64FrameGate.swift Netplay/N64InputPacket.swift Netplay/PacketTests/main.swift -o "$RUNNER_TEMP/netplay-packet-tests"
           "$RUNNER_TEMP/netplay-packet-tests" | tee netplay-packets.log
+      - name: Compile and run TCP loopback test
+        run: |
+          set -o pipefail
+          xcrun swiftc -swift-version 6 Netplay/N64FrameGate.swift Netplay/N64InputPacket.swift Netplay/N64TCPTransport.swift Netplay/TransportTests/main.swift -o "$RUNNER_TEMP/netplay-transport-tests"
+          "$RUNNER_TEMP/netplay-transport-tests" | tee netplay-transport.log
       - name: Inspect pinned N64 core integration points
         run: |
           git config --global url.https://github.com/.insteadOf git@github.com:
@@ -48,5 +53,6 @@ jobs:
           path: |
             netplay-tests.log
             netplay-packets.log
+            netplay-transport.log
             netplay-core-audit.txt
           if-no-files-found: ignore
