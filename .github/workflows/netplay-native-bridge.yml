@@ -12,6 +12,8 @@ on:
       - 'Netplay/N64TwoPlayerSession.swift'
       - 'Netplay/apply_app_target.rb'
       - 'Netplay/N64NativeFrameAdapter.swift'
+      - 'Netplay/N64NativeSessionLifecycle.swift'
+      - 'Netplay/N64DeviceTestEntry.swift'
       - '.github/workflows/netplay-native-bridge.yml'
 
 permissions:
