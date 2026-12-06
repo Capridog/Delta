@@ -1,0 +1,97 @@
+name: N64 experimental native bridge compile
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [netplay/n64-lan]
+    paths:
+      - 'Netplay/apply_n64_bridge.py'
+      - '.github/workflows/netplay-native-bridge.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  baseline:
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+          persist-credentials: false
+      - name: Fetch pinned emulator cores
+        run: |
+          git config --global url.https://github.com/.insteadOf git@github.com:
+          git config --global --add url.https://github.com/.insteadOf ssh://git@github.com/
+          git submodule update --init --recursive
+          git lfs pull
+          git submodule foreach --recursive 'git lfs pull'
+          git submodule status --recursive
+      - name: Select Xcode 27.1 (iOS 27.1 SDK)
+        run: |
+          ls -d /Applications/Xcode*.app
+          sudo xcode-select --switch /Applications/Xcode_27.1.app/Contents/Developer
+          xcodebuild -version
+          xcrun swift --version
+      - name: Prepare build dependencies
+        run: |
+          xcodebuild -version
+          xcodebuild -showsdks
+          brew install mogenerator
+          pod --version
+          cp Podfile.lock "$RUNNER_TEMP/Delta-original-Podfile.lock"
+          set -o pipefail
+          pod install 2>&1 | tee baseline-pods.log
+          ruby -ryaml -e '
+            before = YAML.load_file(ARGV[0])
+            after = YAML.load_file(ARGV[1])
+            %w[PODS DEPENDENCIES EXTERNAL\ SOURCES CHECKOUT\ OPTIONS].each do |key|
+              abort "Unexpected dependency change: #{key}" unless before[key] == after[key]
+            end
+            puts "Locked pod versions and sources unchanged"
+          ' "$RUNNER_TEMP/Delta-original-Podfile.lock" Podfile.lock
+          git diff -- Podfile.lock
+      - name: Adapt build scripts for unsigned CI only
+        run: |
+          python3 - <<'PY'
+          import pathlib, shutil
+          project = pathlib.Path("Delta.xcodeproj/project.pbxproj")
+          text = project.read_text()
+          tool = shutil.which("mogenerator")
+          assert tool and "/opt/homebrew/bin/mogenerator" in text
+          text = text.replace("/opt/homebrew/bin/mogenerator", tool)
+          assert "PRODUCT_BUNDLE_IDENTIFIER = com.rileytestut.Delta;" in text
+          text = text.replace("PRODUCT_BUNDLE_IDENTIFIER = com.rileytestut.Delta;", "PRODUCT_BUNDLE_IDENTIFIER = com.capridog.DeltaNetplay;")
+          project.write_text(text)
+          import plistlib
+          info = pathlib.Path("Delta/Supporting Files/Info.plist")
+          data = plistlib.loads(info.read_bytes())
+          data["CFBundleDisplayName"] = "Delta Netplay"
+          for entry in data.get("CFBundleURLTypes", []):
+              entry["CFBundleURLSchemes"] = ["delta-netplay" if scheme == "delta" else scheme for scheme in entry.get("CFBundleURLSchemes", [])]
+          info.write_bytes(plistlib.dumps(data, sort_keys=False))
+          script = pathlib.Path("Systems/build.sh")
+          text = script.read_text()
+          assert "BITCODE_GENERATION_MODE=bitcode" in text
+          script.write_text(text.replace("BITCODE_GENERATION_MODE=bitcode", "CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO COMPILER_INDEX_STORE_ENABLE=NO"))
+          PY
+      - name: Apply pinned experimental bridge hook
+        run: |
+          python3 Netplay/apply_n64_bridge.py
+          git -C Cores/N64DeltaCore diff --check
+      - name: Compile Delta for iOS devices
+        shell: bash
+        run: |
+          set -o pipefail
+          xcodebuild -workspace Delta.xcworkspace -scheme Delta -configuration Release -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/DeltaBuild" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO COMPILER_INDEX_STORE_ENABLE=NO build 2>&1 | tee baseline-build.log
+      - name: Save build diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: delta-native-bridge-log
+          path: |
+            baseline-build.log
+            baseline-pods.log
+            Podfile.lock
+          if-no-files-found: ignore
