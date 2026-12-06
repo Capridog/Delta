@@ -24,6 +24,8 @@ replace_once("    private let emulationLock = NSLock()", """    private let emul
     private var netplayFrameStep: (() -> Bool)?
     private var netplayCartridgeURL: URL?
 
+    public var isExperimentalNetplayActive: Bool { self.netplayFrameStep != nil }
+
     @discardableResult
     public func setExperimentalNetplayFrameStep(_ step: (() -> Bool)?, isolatedCartridgeURL: URL? = nil) -> Bool
     {
@@ -34,6 +36,7 @@ replace_once("    private let emulationLock = NSLock()", """    private let emul
         if let url = isolatedCartridgeURL {
             guard url.isFileURL, url != self.gameSaveURL else { return false }
         }
+        if step != nil { self.rate = 1.0 }
         self.netplayCartridgeURL = isolatedCartridgeURL
         self.netplayFrameStep = step
         return true
@@ -84,5 +87,17 @@ replace_once("""    func runFrame(renderGraphics: Bool)
 replace_once("        self.updateHandler?(self)\n    }", """        self.updateHandler?(self)
         return true
     }""")
+# Lockstep sessions cannot load arbitrary states or activate cheats.
+replace_once("        case doesNotExist", "        case doesNotExist\n        case netplayUnavailable")
+replace_once("    func load(_ saveState: SaveStateProtocol) throws\n    {", """    func load(_ saveState: SaveStateProtocol) throws
+    {
+        guard !self.isExperimentalNetplayActive else { throw SaveStateError.netplayUnavailable }""")
+replace_once("    func activate(_ cheat: CheatProtocol) throws\n    {", """    func activate(_ cheat: CheatProtocol) throws
+    {
+        guard !self.isExperimentalNetplayActive else { throw CheatError.invalid }""")
+replace_once("    func deactivate(_ cheat: CheatProtocol)\n    {", """    func deactivate(_ cheat: CheatProtocol)
+    {
+        guard !self.isExperimentalNetplayActive else { return }""")
+replace_once("                let frameDuration = self.deltaCore.emulatorBridge.frameDuration / self.rate", """                let frameDuration = self.deltaCore.emulatorBridge.frameDuration / (netplayStep == nil ? self.rate : 1.0)""")
 path.write_text(source)
 print("Applied opt-in scheduler frame hook; default local path preserved")
