@@ -22,19 +22,36 @@ replace_once("    private let emulationLock = NSLock()", """    private let emul
     // Installed only while stopped; the emulation queue owns frame execution.
     // Returning false means no frame was executed. Never fall back to local input.
     private var netplayFrameStep: (() -> Bool)?
+    private var netplayCartridgeURL: URL?
 
     @discardableResult
-    public func setExperimentalNetplayFrameStep(_ step: (() -> Bool)?) -> Bool
+    public func setExperimentalNetplayFrameStep(_ step: (() -> Bool)?, isolatedCartridgeURL: URL? = nil) -> Bool
     {
         self.emulationLock.lock()
         defer { self.emulationLock.unlock() }
         guard self._state == .stopped else { return false }
+        guard (step == nil) == (isolatedCartridgeURL == nil) else { return false }
+        if let url = isolatedCartridgeURL {
+            guard url.isFileURL, url != self.gameSaveURL else { return false }
+        }
+        self.netplayCartridgeURL = isolatedCartridgeURL
         self.netplayFrameStep = step
         return true
     }""")
 
 replace_once("        self.deltaCore.emulatorBridge.stop()", """        self.deltaCore.emulatorBridge.stop()
-        self.netplayFrameStep = nil""")
+        self.netplayFrameStep = nil
+        self.netplayCartridgeURL = nil""")
+# Never load or write the normal cartridge save during lockstep. The native
+# accessory backing directory is isolated independently by the N64 bridge.
+replace_once("        self.deltaCore.emulatorBridge.loadGameSave(from: self.gameSaveURL)", """        self.deltaCore.emulatorBridge.loadGameSave(from: self.netplayCartridgeURL ?? self.gameSaveURL)""")
+replace_once("""        self.deltaCore.emulatorBridge.saveGameSave(to: self.gameSaveURL)
+        self.saveHandler?(self)""", """        // Experimental rooms are disposable. Do not write local saves or
+        // notify the normal sync handler while a session is configured.
+        guard self.netplayFrameStep == nil else { return }
+        self.deltaCore.emulatorBridge.saveGameSave(to: self.gameSaveURL)
+        self.saveHandler?(self)""")
+
 replace_once("        let emulationQueue = DispatchQueue(label: \"com.rileytestut.DeltaCore.emulationQueue\", qos: .userInitiated)", """        let netplayStep = self.netplayFrameStep
         let emulationQueue = DispatchQueue(label: "com.rileytestut.DeltaCore.emulationQueue", qos: .userInitiated)""")
 replace_once("                if counter >= screenRefreshRate", """                let didAdvance: Bool
