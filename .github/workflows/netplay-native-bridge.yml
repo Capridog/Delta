@@ -6,6 +6,8 @@ on:
     branches: [netplay/n64-lan]
     paths:
       - 'Netplay/apply_n64_bridge.py'
+      - 'Netplay/apply_delta_scheduler.py'
+      - 'Netplay/N64FrameMailbox.swift'
       - 'Netplay/apply_app_target.rb'
       - 'Netplay/N64NativeFrameAdapter.swift'
       - '.github/workflows/netplay-native-bridge.yml'
@@ -90,6 +92,8 @@ jobs:
         run: |
           python3 Netplay/apply_n64_bridge.py
           git -C Cores/N64DeltaCore diff --check
+          python3 Netplay/apply_delta_scheduler.py
+          git -C Cores/DeltaCore diff --check
       - name: Add experimental netplay sources to Delta app target
         run: |
           ruby Netplay/apply_app_target.rb
