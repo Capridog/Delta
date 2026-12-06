@@ -40,6 +40,16 @@ jobs:
           set -o pipefail
           xcrun swiftc -swift-version 6 Netplay/N64RoomHandshake.swift Netplay/HandshakeTests/main.swift -o "$RUNNER_TEMP/netplay-handshake-tests"
           "$RUNNER_TEMP/netplay-handshake-tests" | tee netplay-handshake.log
+      - name: Compile and run lobby state tests
+        run: |
+          set -o pipefail
+          xcrun swiftc -swift-version 6 Netplay/N64Lobby.swift Netplay/LobbyTests/main.swift -o "$RUNNER_TEMP/netplay-lobby-tests"
+          "$RUNNER_TEMP/netplay-lobby-tests" | tee netplay-lobby.log
+      - name: Typecheck iPhone lobby interface
+        run: |
+          set -o pipefail
+          SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
+          xcrun --sdk iphoneos swiftc -swift-version 6 -target arm64-apple-ios17.4 -sdk "$SDK" -typecheck Netplay/N64Lobby.swift Netplay/N64LobbyView.swift 2>&1 | tee netplay-lobby-ui.log
       - name: Inspect pinned N64 core integration points
         run: |
           git config --global url.https://github.com/.insteadOf git@github.com:
@@ -66,5 +76,7 @@ jobs:
             netplay-transport.log
             netplay-discovery.log
             netplay-handshake.log
+            netplay-lobby.log
+            netplay-lobby-ui.log
             netplay-core-audit.txt
           if-no-files-found: ignore
