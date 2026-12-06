@@ -24,5 +24,18 @@ sources.each do |name|
   reference = group.new_file(name)
   target.source_build_phase.add_file_reference(reference, true)
 end
+if ENV['DELTA_NETPLAY_DEVICE_TEST'] == '1'
+  target.build_configurations.each do |config|
+    settings = config.build_settings
+    value = settings['SWIFT_ACTIVE_COMPILATION_CONDITIONS'] || '$(inherited)'
+    if value.is_a?(Array)
+      settings['SWIFT_ACTIVE_COMPILATION_CONDITIONS'] = value + ['DELTA_NETPLAY_DEVICE_TEST']
+    else
+      settings['SWIFT_ACTIVE_COMPILATION_CONDITIONS'] = "#{value} DELTA_NETPLAY_DEVICE_TEST"
+    end
+    settings['INFOPLIST_KEY_DeltaNetplayDeviceTest'] = 'YES'
+  end
+  puts 'Explicit experimental device-test entry enabled'
+end
 project.save
 puts "Added #{sources.count} experimental netplay sources to Delta application target (no activation)"
