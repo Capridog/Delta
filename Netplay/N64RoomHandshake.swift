@@ -37,6 +37,22 @@ enum N64RoomHandshake {
         }
     }
 
+    struct TrafficKeys: Sendable {
+        let hostToGuest: SymmetricKey
+        let guestToHost: SymmetricKey
+    }
+
+    static func trafficKeys(context: Context, secret: SymmetricKey) -> TrafficKeys? {
+        guard secret.bitCount == 256, let transcript = context.transcript(role: .host) else { return nil }
+        let salt = context.hostNonce + context.guestNonce
+        func derive(_ label: String) -> SymmetricKey {
+            HKDF<SHA256>.deriveKey(inputKeyMaterial: secret, salt: salt,
+                info: Data(("DeltaNetplay/traffic/v1/" + label).utf8) + transcript,
+                outputByteCount: 32)
+        }
+        return TrafficKeys(hostToGuest: derive("host-to-guest"), guestToHost: derive("guest-to-host"))
+    }
+
     static func makeRoomSecret() -> SymmetricKey {
         SymmetricKey(size: .bits256)
     }
