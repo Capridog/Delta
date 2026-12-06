@@ -130,6 +130,7 @@ jobs:
           {
             python3 Netplay/apply_n64_bridge.py
             python3 Netplay/apply_delta_scheduler.py
+            python3 Netplay/apply_game_safety.py
             git -C Cores/N64DeltaCore diff --check
             git -C Cores/DeltaCore diff --check
             git -C Cores/N64DeltaCore diff --stat
