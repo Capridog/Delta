@@ -156,6 +156,36 @@ replace_once("    self.running = NO;\\n}\\n\\n- (void)pause", """    self.runnin
 - (void)pause""")
 # Avoid an out-of-bounds read if a corrupt or truncated cartridge save exists.
 replace_once("    if (saveData == nil)", "    if (saveData == nil || saveData.length != storage->size)")
+# During multiplayer startup/teardown, the core may run to a VI before
+# the first agreed snapshot. Never expose unsynchronized local inputs then.
+replace_once("""            return;
+        }
+    }
+    DeltaNetplayReadLocalKeys(Control, Keys);""", """            return;
+        }
+        if (DeltaNetplayScratchDirectory != nil)
+        {
+            Keys->Value = 0;
+            return;
+        }
+    }
+    DeltaNetplayReadLocalKeys(Control, Keys);""")
+
+# First live protocol is explicitly two players. Keep the stock four-controller
+# setup unchanged when not in an experimental session.
+replace_once("    ControlInfo.Controls[2].Present = 1;", "    ControlInfo.Controls[2].Present = DeltaNetplayScratchDirectory == nil;")
+replace_once("    ControlInfo.Controls[3].Present = 1;", "    ControlInfo.Controls[3].Present = DeltaNetplayScratchDirectory == nil;")
+
+# Use a clean per-session config directory rather than the user's persistent
+# emulator settings. Force the same cached interpreter on both peers.
+replace_once("    NSURL *configDirectoryURL = [N64EmulatorBridge.coreDirectoryURL URLByAppendingPathComponent:@\"Config\" isDirectory:YES];", """    NSURL *configRoot = DeltaNetplayScratchDirectory ?: N64EmulatorBridge.coreDirectoryURL;
+    NSURL *configDirectoryURL = [configRoot URLByAppendingPathComponent:@"Config" isDirectory:YES];""")
+replace_once('    ConfigSetDefaultInt(config, "R4300Emulator", 1, NULL);', """    ConfigSetDefaultInt(config, "R4300Emulator", 1, NULL);
+    if (DeltaNetplayScratchDirectory != nil)
+    {
+        int interpreter = 1;
+        ConfigSetParameter(config, "R4300Emulator", M64TYPE_INT, &interpreter);
+    }""")
 path.write_text(text)
 
 header = path.with_suffix(".h")
