@@ -51,11 +51,12 @@ final class N64SecureTransport: @unchecked Sendable {
         }
     }
 
-    func receive(kind: UInt8, length: Int, completion: @escaping @Sendable (Result<[UInt8], Error>) -> Void) {
+    func receive(kind: UInt8, length: Int, timeout: TimeInterval = 5, completion: @escaping @Sendable (Result<[UInt8], Error>) -> Void) {
         queue.async { [self] in
             guard !closed else { completion(.failure(Failure.closed)); return }
             guard read == nil else { completion(.failure(Failure.busy)); return }
-            guard (1...N64ProtectedRecords.maxPayload).contains(length) else {
+            guard (1...N64ProtectedRecords.maxPayload).contains(length),
+                  timeout.isFinite, (1...60).contains(timeout) else {
                 fail(Failure.invalidRecord)
                 completion(.failure(Failure.invalidRecord))
                 return
@@ -76,7 +77,7 @@ final class N64SecureTransport: @unchecked Sendable {
                     callback(.success(Array(plaintext)))
                 }
             }
-            queue.asyncAfter(deadline: .now() + 5) { [weak self] in
+            queue.asyncAfter(deadline: .now() + timeout) { [weak self] in
                 guard let self, self.readID == id, self.read != nil else { return }
                 self.fail(Failure.timeout)
             }
