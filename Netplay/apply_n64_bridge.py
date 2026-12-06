@@ -132,9 +132,15 @@ replace_once("#pragma mark - Inputs -", """// Read the real local controller (no
 # private session directory. Only set this before starting the stopped core.
 replace_once("static NSData *DeltaNetplayFrameSnapshot = nil;", """static NSData *DeltaNetplayFrameSnapshot = nil;
 static NSURL *DeltaNetplayScratchDirectory = nil;""")
-replace_once("#pragma mark - Game Saves -", """- (BOOL)deltaNetplaySetScratchDirectory:(NSURL *)directory
+replace_once("#pragma mark - Game Saves -", """- (BOOL)deltaNetplaySetScratchDirectory:(nullable NSURL *)directory
 {
-    if (self.isRunning || !directory.isFileURL) return NO;
+    if (self.isRunning) return NO;
+    if (directory == nil)
+    {
+        DeltaNetplayScratchDirectory = nil;
+        return YES;
+    }
+    if (!directory.isFileURL) return NO;
     BOOL isDirectory = NO;
     if (![[NSFileManager defaultManager] fileExistsAtPath:directory.path isDirectory:&isDirectory] || !isDirectory) return NO;
     DeltaNetplayScratchDirectory = [directory copy];
@@ -162,7 +168,7 @@ header_text = header_text.replace(anchor, anchor + """
 // frame scheduler. The ordinary DeltaCore frame loop must not run concurrently.
 - (BOOL)deltaNetplayRunFrameWithSnapshot:(NSData *)snapshot NS_SWIFT_NAME(runNetplayFrame(snapshot:));
 - (NSData *)deltaNetplayLocalControls NS_SWIFT_NAME(netplayLocalControls());
-- (BOOL)deltaNetplaySetScratchDirectory:(NSURL *)directory NS_SWIFT_NAME(setNetplayScratchDirectory(_:));
+- (BOOL)deltaNetplaySetScratchDirectory:(nullable NSURL *)directory NS_SWIFT_NAME(setNetplayScratchDirectory(_:));
 """, 1)
 header.write_text(header_text)
 print("Applied experimental N64 frame snapshot hook and typed bridge declaration")
