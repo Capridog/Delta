@@ -86,4 +86,16 @@ replace_once("#pragma mark - Inputs -", """// Only the exclusive emulation sched
 
 #pragma mark - Inputs -""")
 path.write_text(text)
-print("Applied experimental N64 frame snapshot hook to pinned bridge")
+
+header = path.with_suffix(".h")
+header_text = header.read_text()
+anchor = "@property (nonatomic, readonly) CGSize preferredVideoResolution;"
+if header_text.count(anchor) != 1:
+    raise SystemExit("Unexpected N64 bridge header")
+header_text = header_text.replace(anchor, anchor + """
+// Experimental: only call while holding exclusive ownership of the core's
+// frame scheduler. The ordinary DeltaCore frame loop must not run concurrently.
+- (BOOL)deltaNetplayRunFrameWithSnapshot:(NSData *)snapshot NS_SWIFT_NAME(runNetplayFrame(snapshot:));
+""", 1)
+header.write_text(header_text)
+print("Applied experimental N64 frame snapshot hook and typed bridge declaration")
