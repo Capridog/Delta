@@ -11,9 +11,13 @@ struct N64NativeFrameAdapter {
 
     // Install before core startup, never into an already running game.
     // Lifecycle/UI activation remains disabled pending native testing.
-    static func configure(core: EmulatorCore, mailbox: N64FrameMailbox) -> Bool {
-        guard let bridge = core.deltaCore.emulatorBridge as? N64EmulatorBridge else { return false }
-        return core.setExperimentalNetplayFrameStep {
+    static func configure(core: EmulatorCore, mailbox: N64FrameMailbox, scratchDirectory: URL) -> Bool {
+        guard core.state == .stopped, let bridge = core.deltaCore.emulatorBridge as? N64EmulatorBridge,
+              scratchDirectory.isFileURL else { return false }
+        let cartridgeURL = scratchDirectory.appendingPathComponent("cartridge.sav")
+        guard !FileManager.default.fileExists(atPath: cartridgeURL.path),
+              bridge.setNetplayScratchDirectory(scratchDirectory) else { return false }
+        return core.setExperimentalNetplayFrameStep({
             switch mailbox.poll() {
             case .waiting, .stopped:
                 return false
@@ -24,7 +28,7 @@ struct N64NativeFrameAdapter {
                 }
                 return true
             }
-        }
+        }, isolatedCartridgeURL: cartridgeURL)
     }
 
     func sampleLocalControls() -> N64TwoPlayerSession.Controls {
