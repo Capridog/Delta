@@ -1,4 +1,4 @@
-name: N64 experimental app integration compile
+name: N64 experimental device-test IPA
 
 on:
   workflow_dispatch:
@@ -65,7 +65,7 @@ jobs:
       - name: Adapt build scripts for unsigned CI only
         run: |
           python3 - <<'PY'
-          import pathlib, shutil
+          import pathlib, shutil, os
           project = pathlib.Path("Delta.xcodeproj/project.pbxproj")
           text = project.read_text()
           tool = shutil.which("mogenerator")
@@ -78,6 +78,7 @@ jobs:
           info = pathlib.Path("Delta/Supporting Files/Info.plist")
           data = plistlib.loads(info.read_bytes())
           data["CFBundleDisplayName"] = "Delta Netplay"
+          data["DeltaNetplayBuildRevision"] = os.environ["GITHUB_SHA"]
           for entry in data.get("CFBundleURLTypes", []):
               entry["CFBundleURLSchemes"] = ["delta-netplay" if scheme == "delta" else scheme for scheme in entry.get("CFBundleURLSchemes", [])]
           services = data.setdefault("NSBonjourServices", [])
@@ -98,7 +99,7 @@ jobs:
           git -C Cores/DeltaCore diff --check
       - name: Add experimental netplay sources to Delta app target
         run: |
-          ruby Netplay/apply_app_target.rb
+          DELTA_NETPLAY_DEVICE_TEST=1 ruby Netplay/apply_app_target.rb
           python3 Netplay/apply_game_safety.py
           git diff --check
       - name: Compile Delta for iOS devices
@@ -106,6 +107,35 @@ jobs:
         run: |
           set -o pipefail
           xcodebuild -workspace Delta.xcworkspace -scheme Delta -configuration Release -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/DeltaBuild" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO COMPILER_INDEX_STORE_ENABLE=NO build 2>&1 | tee baseline-build.log
+      - name: Package unsigned experimental device-test IPA
+        run: |
+          APP="$RUNNER_TEMP/DeltaBuild/Build/Products/Release-iphoneos/Delta.app"
+          test -x "$APP/Delta"
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$APP/Info.plist")" = com.capridog.DeltaNetplay
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleDisplayName' "$APP/Info.plist")" = "Delta Netplay"
+          test "$(/usr/libexec/PlistBuddy -c 'Print DeltaNetplayBuildRevision' "$APP/Info.plist")" = "$GITHUB_SHA"
+          if [ -d "$APP/PlugIns" ]; then
+            for extension in "$APP"/PlugIns/*.appex; do
+              [ -d "$extension" ] || continue
+              id=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$extension/Info.plist")
+              case "$id" in com.capridog.DeltaNetplay.*) ;; *) echo "Unexpected extension ID: $id"; exit 1;; esac
+            done
+          fi
+          mkdir -p "$RUNNER_TEMP/ipa/Payload"
+          ditto "$APP" "$RUNNER_TEMP/ipa/Payload/Delta.app"
+          (cd "$RUNNER_TEMP/ipa" && ditto -c -k Payload "$GITHUB_WORKSPACE/Delta-Netplay-N64-device-test-unsigned.ipa")
+          unzip -tq Delta-Netplay-N64-device-test-unsigned.ipa
+          shasum -a 256 Delta-Netplay-N64-device-test-unsigned.ipa > Delta-Netplay-N64-device-test-unsigned.sha256
+          printf 'Commit: %s\nExperimental N64 LAN only. Requires valid iOS signing. Gameplay and save isolation are not device-verified. Do not use production saves.\n' "$GITHUB_SHA" > DEVICE-TEST.txt
+      - name: Upload unsigned experimental IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: delta-netplay-n64-device-test-unsigned
+          path: |
+            Delta-Netplay-N64-device-test-unsigned.ipa
+            Delta-Netplay-N64-device-test-unsigned.sha256
+            DEVICE-TEST.txt
+          if-no-files-found: error
       - name: Save build diagnostics
         if: always()
         uses: actions/upload-artifact@v4
