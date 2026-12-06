@@ -57,7 +57,17 @@ jobs:
           text = project.read_text()
           tool = shutil.which("mogenerator")
           assert tool and "/opt/homebrew/bin/mogenerator" in text
-          project.write_text(text.replace("/opt/homebrew/bin/mogenerator", tool))
+          text = text.replace("/opt/homebrew/bin/mogenerator", tool)
+          assert "PRODUCT_BUNDLE_IDENTIFIER = com.rileytestut.Delta;" in text
+          text = text.replace("PRODUCT_BUNDLE_IDENTIFIER = com.rileytestut.Delta;", "PRODUCT_BUNDLE_IDENTIFIER = com.capridog.DeltaNetplay;")
+          project.write_text(text)
+          import plistlib
+          info = pathlib.Path("Delta/Supporting Files/Info.plist")
+          data = plistlib.loads(info.read_bytes())
+          data["CFBundleDisplayName"] = "Delta Netplay"
+          for entry in data.get("CFBundleURLTypes", []):
+              entry["CFBundleURLSchemes"] = ["delta-netplay" if scheme == "delta" else scheme for scheme in entry.get("CFBundleURLSchemes", [])]
+          info.write_bytes(plistlib.dumps(data, sort_keys=False))
           script = pathlib.Path("Systems/build.sh")
           text = script.read_text()
           assert "BITCODE_GENERATION_MODE=bitcode" in text
@@ -68,6 +78,32 @@ jobs:
         run: |
           set -o pipefail
           xcodebuild -workspace Delta.xcworkspace -scheme Delta -configuration Release -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/DeltaBuild" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO COMPILER_INDEX_STORE_ENABLE=NO build 2>&1 | tee baseline-build.log
+      - name: Package unsigned baseline IPA
+        run: |
+          APP="$RUNNER_TEMP/DeltaBuild/Build/Products/Release-iphoneos/Delta.app"
+          test -x "$APP/Delta"
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$APP/Info.plist")" = com.capridog.DeltaNetplay
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleDisplayName' "$APP/Info.plist")" = "Delta Netplay"
+          if [ -d "$APP/PlugIns" ]; then
+            for extension in "$APP"/PlugIns/*.appex; do
+              [ -d "$extension" ] || continue
+              id=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$extension/Info.plist")
+              case "$id" in com.capridog.DeltaNetplay.*) ;; *) echo "Unexpected extension ID: $id"; exit 1;; esac
+            done
+          fi
+          mkdir -p "$RUNNER_TEMP/ipa/Payload"
+          ditto "$APP" "$RUNNER_TEMP/ipa/Payload/Delta.app"
+          (cd "$RUNNER_TEMP/ipa" && ditto -c -k Payload "$GITHUB_WORKSPACE/Delta-Netplay-unsigned.ipa")
+          unzip -tq Delta-Netplay-unsigned.ipa
+          shasum -a 256 Delta-Netplay-unsigned.ipa > Delta-Netplay-unsigned.sha256
+      - name: Upload unsigned IPA (requires signing before installation)
+        uses: actions/upload-artifact@v4
+        with:
+          name: delta-netplay-unsigned-ipa
+          path: |
+            Delta-Netplay-unsigned.ipa
+            Delta-Netplay-unsigned.sha256
+          if-no-files-found: error
       - name: Save build diagnostics
         if: always()
         uses: actions/upload-artifact@v4
