@@ -50,6 +50,11 @@ jobs:
           set -o pipefail
           SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
           xcrun --sdk iphoneos swiftc -swift-version 6 -target arm64-apple-ios17.4 -sdk "$SDK" -typecheck Netplay/N64Lobby.swift Netplay/N64LobbyView.swift 2>&1 | tee netplay-lobby-ui.log
+      - name: Compile and run session driver tests
+        run: |
+          set -o pipefail
+          xcrun swiftc -swift-version 6 Netplay/N64FrameGate.swift Netplay/N64InputPacket.swift Netplay/N64Lobby.swift Netplay/N64SessionDriver.swift Netplay/SessionTests/main.swift -o "$RUNNER_TEMP/netplay-session-tests"
+          "$RUNNER_TEMP/netplay-session-tests" | tee netplay-session.log
       - name: Inspect pinned N64 core integration points
         run: |
           git config --global url.https://github.com/.insteadOf git@github.com:
@@ -63,6 +68,10 @@ jobs:
             git -C Cores/N64DeltaCore grep -n -i -E 'runFrame|executeFrame|activateInput|deactivateInput|GetKeys|CoreDoCommand|NETPLAY' -- '*.m' '*.mm' '*.h' '*.swift' '*.c' '*.cpp' || true
             echo '=== DeltaCore scheduling ==='
             git -C Cores/DeltaCore grep -n -i -E 'runFrame|executeFrame|activateInput|deactivateInput|frameDuration|emulationQueue' -- '*.swift' '*.h' '*.m' '*.mm' || true
+            echo '=== N64 bridge implementation (input + execution) ==='
+            sed -n '65,165p;445,590p' Cores/N64DeltaCore/N64DeltaCore/Bridge/N64EmulatorBridge.m
+            echo '=== DeltaCore scheduler and input dispatch ==='
+            sed -n '370,585p' 'Cores/DeltaCore/DeltaCore/Emulator Core/EmulatorCore.swift'
           } > netplay-core-audit.txt
           cat netplay-core-audit.txt
       - name: Upload test and source audit
@@ -78,5 +87,6 @@ jobs:
             netplay-handshake.log
             netplay-lobby.log
             netplay-lobby-ui.log
+            netplay-session.log
             netplay-core-audit.txt
           if-no-files-found: ignore
