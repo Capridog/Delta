@@ -19,6 +19,7 @@ enum N64HandshakeExchange {
         private let secret: SymmetricKey
         private let nonce: Data
         private var used = false
+        private(set) var trafficKeys: N64RoomHandshake.TrafficKeys?
 
         init?(session: UInt64, playerCount: UInt8, slot: UInt8, digest: Data, secret: SymmetricKey) {
             guard session != 0, (2...4).contains(playerCount), slot > 0, slot < playerCount,
@@ -53,8 +54,10 @@ enum N64HandshakeExchange {
                 guestNonce: Data(bytes[5..<37]))
             guard N64RoomHandshake.verify(Data(bytes[37..<69]), from: .guest,
                 context: context, secret: secret),
-                let proof = N64RoomHandshake.proof(for: .host, context: context, secret: secret)
+                let proof = N64RoomHandshake.proof(for: .host, context: context, secret: secret),
+                let keys = N64RoomHandshake.trafficKeys(context: context, secret: secret)
             else { return nil }
+            trafficKeys = keys
             return Data(header(3)) + proof
         }
     }
@@ -64,6 +67,7 @@ enum N64HandshakeExchange {
         private let secret: SymmetricKey
         let response: Data
         private var used = false
+        private(set) var trafficKeys: N64RoomHandshake.TrafficKeys?
         var assignedSlot: UInt8 { context.guestSlot }
         var session: UInt64 { context.session }
 
@@ -89,7 +93,10 @@ enum N64HandshakeExchange {
             used = true
             let bytes = Array(finish)
             guard bytes.count == finishSize, Array(bytes.prefix(5)) == header(3) else { return false }
-            return N64RoomHandshake.verify(Data(bytes[5..<37]), from: .host, context: context, secret: secret)
+            guard N64RoomHandshake.verify(Data(bytes[5..<37]), from: .host, context: context, secret: secret),
+                  let keys = N64RoomHandshake.trafficKeys(context: context, secret: secret) else { return false }
+            trafficKeys = keys
+            return true
         }
     }
 }
