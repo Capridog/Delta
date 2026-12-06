@@ -14,7 +14,7 @@ sources = %w[
   N64LANDiscovery.swift N64RoomHandshake.swift N64HandshakeExchange.swift
   N64HandshakeChannel.swift N64ProtectedRecords.swift N64SecureTransport.swift
   N64Lobby.swift N64LobbyView.swift N64SessionDriver.swift
-  N64BridgeSnapshot.swift N64FrameBatch.swift N64NativeFrameAdapter.swift
+  N64BridgeSnapshot.swift N64FrameBatch.swift N64FrameMailbox.swift N64NativeFrameAdapter.swift
 ]
 sources.each do |name|
   abort "Missing source: Netplay/#{name}" unless File.file?(File.join('Netplay', name))
