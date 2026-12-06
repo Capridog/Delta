@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#101521">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Netplay Web · N64 preview</title>
+<link rel="manifest" href="./manifest.webmanifest">
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101521;color:#f4f6fa;font:16px system-ui,-apple-system,sans-serif}main{max-width:850px;margin:auto;padding:max(18px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(20px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}header{display:flex;justify-content:space-between;align-items:center;gap:12px}h1{font-size:28px;margin:8px 0}h2{font-size:19px}p{line-height:1.55;color:#b9c5d7}.tag{font-size:12px;letter-spacing:.06em;color:#a6c3ff}.panel{padding:20px;border:1px solid #354056;border-radius:18px;background:#1a2233;margin:16px 0}button,.picker{display:block;width:100%;padding:14px 16px;border:0;border-radius:11px;background:#a6c3ff;color:#101521;font:600 16px system-ui;cursor:pointer;text-align:center}button:disabled{opacity:.55;cursor:default}button.secondary{background:#2c3950;color:#f4f6fa;margin-top:10px}input[type=file]{position:absolute;width:1px;height:1px;opacity:0}.picker:focus-within{outline:3px solid white}#game{width:100%;height: min(75dvh,680px);min-height:260px;background:#080a0f;border-radius:12px;overflow:hidden}#status{overflow-wrap:anywhere}a{color:#a6c3ff}small{color:#b9c5d7;line-height:1.5} [hidden]{display:none!important}
+</style>
+</head>
+<body><main>
+<header><div><span class="tag">BROWSER PROTOTYPE · 01</span><h1>Netplay Web</h1></div><span class="tag">N64</span></header>
+<section id="library" class="panel"><h2>Choose your game</h2><p>Open your own Nintendo 64 ROM from Files. No account, IPA or sideloading required.</p>
+<label class="picker">Choose ROM<input id="rom" type="file" accept=".z64,.n64,.v64,application/octet-stream"></label>
+<p id="status" role="status" aria-live="polite">No ROM selected.</p>
+<button id="play" disabled>Play in Safari</button>
+<p><small>Single-player preview. Multiplayer is not enabled yet. This page uses the official EmulatorJS CDN to load the emulator; our page does not upload your ROM. As with any external JavaScript dependency, this is not a security audit. No original Delta saves are accessed.</small></p></section>
+<section id="player" hidden><div id="game"></div><button id="exit" class="secondary">Return to game selection</button><p id="launchStatus" role="status">Loading emulator…</p></section>
+<section class="panel"><h2>About this preview</h2><p>Start with one game in Safari. If it runs well, use the Share menu and Add to Home Screen. Internet access is required to fetch emulator assets. Back up important browser saves; clearing site data may remove them.</p><small>Independent prototype, not an official Delta release. No games or BIOS files distributed. Powered by <a href="https://emulatorjs.org/" rel="noopener noreferrer">EmulatorJS</a> (<a href="https://github.com/EmulatorJS/EmulatorJS/tree/v4.2.3" rel="noopener noreferrer">source</a>).</small></section>
+</main>
+<script>
+"use strict";
+const rom = document.querySelector("#rom"), play = document.querySelector("#play"), status = document.querySelector("#status"), launchStatus = document.querySelector("#launchStatus");
+let selected = null, generation = 0, objectURL = null;
+const CDN = "https://cdn.emulatorjs.org/4.2.3/data/";
+rom.addEventListener("change", async () => {
+ const token = ++generation;
+ selected = null; play.disabled = true;
+ const file = rom.files[0];
+ if (!file) { status.textContent = "No ROM selected."; return; }
+ if (file.size < 4096 || file.size > 64 * 1024 * 1024 || file.size % 4) { status.textContent = "Invalid N64 ROM size (expected 4 KiB–64 MiB, word aligned)."; return; }
+ status.textContent = "Checking ROM header…";
+ try {
+  const header = new Uint8Array(await file.slice(0,4).arrayBuffer());
+  const magic = Array.from(header,x=>x.toString(16).padStart(2,"0")).join("");
+  if(token !== generation) return;
+  if(!["80371240","37804012","40123780"].includes(magic)){status.textContent="Not a recognized raw N64 ROM. Extract ZIP archives first.";return;}
+  selected = file;
+  status.textContent = file.name + " · " + (file.size/1048576).toFixed(1) + " MiB";
+  play.disabled = false;
+ }catch(error){if(token===generation)status.textContent="Could not read the selected file.";}
+});
+play.addEventListener("click", async () => {
+ if(!selected || objectURL) return;
+ const file = selected, token = generation;
+ play.disabled = true; rom.disabled = true;
+ try {
+  if(!window.isSecureContext || !crypto.subtle || !window.WebAssembly) throw new Error("This preview needs HTTPS and WebAssembly.");
+  status.textContent = "Preparing local ROM…";
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  // Normalize ROM byte order before hashing so equivalent dumps share a save identity.
+  if(bytes[0]===0x37) for(let i=0;i<bytes.length;i+=2){const a=bytes[i];bytes[i]=bytes[i+1];bytes[i+1]=a;}
+  else if(bytes[0]===0x40) for(let i=0;i<bytes.length;i+=4){const a=bytes[i],b=bytes[i+1];bytes[i]=bytes[i+3];bytes[i+1]=bytes[i+2];bytes[i+2]=b;bytes[i+3]=a;}
+  const digest=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)),x=>x.toString(16).padStart(2,"0")).join("");
+  if(token!==generation) throw new Error("ROM selection changed.");
+  objectURL = URL.createObjectURL(new Blob([bytes],{type:"application/octet-stream"}));
+  window.EJS_player = "#game";
+  window.EJS_core = "n64";
+  window.EJS_gameUrl = objectURL;
+  window.EJS_gameName = "n64-"+digest;
+  window.EJS_pathtodata = CDN;
+  window.EJS_startOnLoaded = false;
+  window.EJS_threads = false;
+  window.EJS_color = "#a6c3ff";
+  document.querySelector("#library").hidden=true;document.querySelector("#player").hidden=false;
+  const script = document.createElement("script");
+  script.src=CDN+"loader.js";
+  script.onload=()=>{launchStatus.textContent="Emulator loaded. Tap its Start Game control when available.";};
+  script.onerror=()=>{launchStatus.textContent="Emulator assets failed to load. Return and try again.";};
+  document.head.append(script);
+ }catch(error){if(objectURL){URL.revokeObjectURL(objectURL);objectURL=null;}status.textContent=error.message||"Could not prepare game.";play.disabled=false;rom.disabled=false;}
+});
+document.querySelector("#exit").addEventListener("click",()=>{if(confirm("Return to game selection? Save or export progress in the emulator first.")){location.reload();}});
+window.addEventListener("pagehide",event=>{if(!event.persisted&&objectURL)URL.revokeObjectURL(objectURL);});
+</script>
+</body>
+</html>
