@@ -31,7 +31,18 @@ jobs:
           xcodebuild -showsdks
           brew install mogenerator
           pod --version
-          pod install --deployment
+          cp Podfile.lock "$RUNNER_TEMP/Delta-original-Podfile.lock"
+          set -o pipefail
+          pod install 2>&1 | tee baseline-pods.log
+          ruby -ryaml -e '
+            before = YAML.load_file(ARGV[0])
+            after = YAML.load_file(ARGV[1])
+            %w[PODS DEPENDENCIES EXTERNAL\ SOURCES CHECKOUT\ OPTIONS].each do |key|
+              abort "Unexpected dependency change: #{key}" unless before[key] == after[key]
+            end
+            puts "Locked pod versions and sources unchanged"
+          ' "$RUNNER_TEMP/Delta-original-Podfile.lock" Podfile.lock
+          git diff -- Podfile.lock
       - name: Adapt build scripts for unsigned CI only
         run: |
           python3 - <<'PY'
@@ -56,5 +67,8 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: delta-baseline-log
-          path: baseline-build.log
+          path: |
+            baseline-build.log
+            baseline-pods.log
+            Podfile.lock
           if-no-files-found: ignore
