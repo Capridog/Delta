@@ -20,7 +20,8 @@ struct N64Lobby {
     }
 
     var canStart: Bool {
-        phase == .waiting && players.count >= 2 && players.allSatisfy { $0.ready }
+        phase == .waiting && players.count >= 2 && players.allSatisfy { $0.ready } &&
+            players.enumerated().allSatisfy { $0.offset == Int($0.element.slot) }
     }
 
     @discardableResult
@@ -43,8 +44,7 @@ struct N64Lobby {
     @discardableResult
     mutating func start(requestedBy id: UInt64) -> Bool {
         // Dense player slots are necessary for N64FrameGate.
-        guard id == players.first?.id, canStart,
-              players.enumerated().allSatisfy({ $0.offset == Int($0.element.slot) }) else { return false }
+        guard id == players.first?.id, canStart else { return false }
         phase = .started
         return true
     }
