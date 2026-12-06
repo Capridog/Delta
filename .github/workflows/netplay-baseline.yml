@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   baseline:
-    runs-on: macos-15
+    runs-on: xcode-27
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -25,10 +25,10 @@ jobs:
           git lfs pull
           git submodule foreach --recursive 'git lfs pull'
           git submodule status --recursive
-      - name: Select Xcode 26.2 (Swift 6.2)
+      - name: Select Xcode 27.1 (iOS 27.1 SDK)
         run: |
           ls -d /Applications/Xcode*.app
-          sudo xcode-select --switch /Applications/Xcode_26.2.app/Contents/Developer
+          sudo xcode-select --switch /Applications/Xcode_27.1.app/Contents/Developer
           xcodebuild -version
           xcrun swift --version
       - name: Prepare build dependencies
