@@ -6,7 +6,7 @@ import DeltaCore
 // This adapter belongs to the eventual exclusive N64 emulation scheduler.
 // It MUST NOT be used while DeltaCore's normal game loop is also advancing the
 // core. No app menu or lifecycle activates it in this compile-only milestone.
-struct N64NativeFrameAdapter {
+struct N64NativeFrameAdapter: @unchecked Sendable {
     let bridge: N64EmulatorBridge
 
     // Install before core startup, never into an already running game.
@@ -17,7 +17,7 @@ struct N64NativeFrameAdapter {
         let cartridgeURL = scratchDirectory.appendingPathComponent("cartridge.sav")
         guard !FileManager.default.fileExists(atPath: cartridgeURL.path),
               bridge.setNetplayScratchDirectory(scratchDirectory) else { return false }
-        return core.setExperimentalNetplayFrameStep({
+        let configured = core.setExperimentalNetplayFrameStep({
             switch mailbox.poll() {
             case .waiting, .stopped:
                 return false
@@ -29,6 +29,14 @@ struct N64NativeFrameAdapter {
                 return true
             }
         }, isolatedCartridgeURL: cartridgeURL)
+        if !configured { _ = bridge.setNetplayScratchDirectory(nil) }
+        return configured
+    }
+
+    static func clearPreparation(core: EmulatorCore) {
+        guard core.state == .stopped, let bridge = core.deltaCore.emulatorBridge as? N64EmulatorBridge else { return }
+        _ = core.setExperimentalNetplayFrameStep(nil)
+        _ = bridge.setNetplayScratchDirectory(nil)
     }
 
     func sampleLocalControls() -> N64TwoPlayerSession.Controls {
