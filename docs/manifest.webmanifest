@@ -1,0 +1,9 @@
+{
+  "name": "Netplay Web",
+  "short_name": "Netplay",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#101521",
+  "theme_color": "#101521"
+}
