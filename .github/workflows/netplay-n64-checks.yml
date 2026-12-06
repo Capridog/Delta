@@ -55,6 +55,11 @@ jobs:
           set -o pipefail
           xcrun swiftc -swift-version 6 Netplay/N64FrameGate.swift Netplay/N64InputPacket.swift Netplay/N64Lobby.swift Netplay/N64SessionDriver.swift Netplay/SessionTests/main.swift -o "$RUNNER_TEMP/netplay-session-tests"
           "$RUNNER_TEMP/netplay-session-tests" | tee netplay-session.log
+      - name: Compile and run bridge snapshot tests
+        run: |
+          set -o pipefail
+          xcrun swiftc -swift-version 6 Netplay/N64FrameGate.swift Netplay/N64BridgeSnapshot.swift Netplay/BridgeTests/main.swift -o "$RUNNER_TEMP/netplay-bridge-tests"
+          "$RUNNER_TEMP/netplay-bridge-tests" | tee netplay-bridge.log
       - name: Inspect pinned N64 core integration points
         run: |
           git config --global url.https://github.com/.insteadOf git@github.com:
@@ -88,5 +93,6 @@ jobs:
             netplay-lobby.log
             netplay-lobby-ui.log
             netplay-session.log
+            netplay-bridge.log
             netplay-core-audit.txt
           if-no-files-found: ignore
