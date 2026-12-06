@@ -22,6 +22,7 @@ final class SessionBox: @unchecked Sendable {
 final class InputSequence: @unchecked Sendable {
     private let lock = NSLock()
     private var next: UInt64 = 0
+    private var sampledAt: [UInt64: UInt64] = [:]
     private let slot: UInt8
     init(slot: UInt8) { self.slot = slot }
 
@@ -36,8 +37,19 @@ final class InputSequence: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         let controls = Self.controls(frame: next, slot: slot)
+        sampledAt[next] = DispatchTime.now().uptimeNanoseconds
         next += 1
         return controls
+    }
+
+    func consumedLatencyMilliseconds(frame: UInt64) -> Double {
+        let now = DispatchTime.now().uptimeNanoseconds
+        lock.lock()
+        defer { lock.unlock() }
+        guard let sampled = sampledAt.removeValue(forKey: frame), now >= sampled else {
+            fatalError("Missing or invalid sample timestamp")
+        }
+        return Double(now - sampled) / 1_000_000
     }
 
     static func expected(frame: UInt64) -> Data {
@@ -68,6 +80,17 @@ final class SessionErrors: @unchecked Sendable {
         defer { lock.unlock() }
         return consumerStalls > 0
     }
+}
+
+func printLatency(_ label: String, _ samples: [Double]) {
+    precondition(!samples.isEmpty)
+    let sorted = samples.sorted()
+    func percentile(_ p: Double) -> Double {
+        sorted[max(0, Int(ceil(p * Double(sorted.count))) - 1)]
+    }
+    print(String(format: "%@ sample-to-consumer latency (ms, n=%d): p50=%.3f p95=%.3f p99=%.3f max=%.3f",
+                 label, sorted.count, percentile(0.50), percentile(0.95),
+                 percentile(0.99), sorted.last!))
 }
 
 func runSession(stallConsumers: Bool) throws {
@@ -122,11 +145,14 @@ func runSession(stallConsumers: Bool) throws {
     precondition(ready.wait(timeout: .now() + 15) == .success)
     let host = hosts.all()[0]
     let guest = guests.all()[0]
+    let startedAt = DispatchTime.now().uptimeNanoseconds
     host.start()
     guest.start()
     let targetFrames: UInt64 = stallConsumers ? 10 : 600
     var hostCount: UInt64 = 0
     var guestCount: UInt64 = 0
+    var hostLatency: [Double] = []
+    var guestLatency: [Double] = []
     let deadline = Date().addingTimeInterval(30)
     while hostCount < targetFrames || guestCount < targetFrames {
         precondition(Date() < deadline, "session stalled")
@@ -135,6 +161,7 @@ func runSession(stallConsumers: Bool) throws {
             case .waiting: break
             case .frame(let number, let data):
                 precondition(number == hostCount && data == InputSequence.expected(frame: number), "host frame mismatch")
+                hostLatency.append(hostInputs.consumedLatencyMilliseconds(frame: number))
                 hostCount += 1
             case .stopped: fatalError("host mailbox stopped")
             }
@@ -144,6 +171,7 @@ func runSession(stallConsumers: Bool) throws {
             case .waiting: break
             case .frame(let number, let data):
                 precondition(number == guestCount && data == InputSequence.expected(frame: number), "guest frame mismatch")
+                guestLatency.append(guestInputs.consumedLatencyMilliseconds(frame: number))
                 guestCount += 1
             case .stopped: fatalError("guest mailbox stopped")
             }
@@ -151,7 +179,13 @@ func runSession(stallConsumers: Bool) throws {
         // Simulate a consumer slower than the producer and varying frame intervals.
         Thread.sleep(forTimeInterval: hostCount % 7 == 0 ? 0.012 : 0.002)
     }
+    let elapsed = Double(DispatchTime.now().uptimeNanoseconds - startedAt) / 1_000_000_000
     if !stallConsumers {
+        precondition(hostLatency.count == Int(targetFrames) && guestLatency.count == Int(targetFrames))
+        printLatency("Host", hostLatency)
+        printLatency("Guest", guestLatency)
+        print(String(format: "Loopback throughput: %.2f matched frames/s (%.3f s); synthetic consumers, not emulator FPS",
+                     Double(targetFrames) / elapsed, elapsed))
         // Only one participant leaves. The other must detect the disconnect.
         host.stop()
     }
