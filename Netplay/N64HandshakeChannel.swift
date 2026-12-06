@@ -10,12 +10,13 @@ final class N64HandshakeChannel: @unchecked Sendable {
     struct Peer: Sendable {
         let session: UInt64
         let guestSlot: UInt8
+        let playerCount: UInt8
         let trafficKeys: N64RoomHandshake.TrafficKeys
     }
     enum Failure: Error { case authentication, disconnected, timeout }
     typealias Completion = @Sendable (Result<Peer, Error>) -> Void
     private enum Role {
-        case host(N64HandshakeExchange.Host, UInt64, UInt8)
+        case host(N64HandshakeExchange.Host, UInt64, UInt8, UInt8)
         case guest(Data, SymmetricKey)
     }
 
@@ -40,7 +41,7 @@ final class N64HandshakeChannel: @unchecked Sendable {
             completion(.failure(Failure.authentication))
             return
         }
-        N64HandshakeChannel(connection: connection, role: .host(host, session, slot),
+        N64HandshakeChannel(connection: connection, role: .host(host, session, slot, playerCount),
             completion: completion).start()
     }
 
@@ -96,13 +97,13 @@ final class N64HandshakeChannel: @unchecked Sendable {
 
     private func beginExchange() {
         switch role {
-        case .host(let host, let session, let slot):
+        case .host(let host, let session, let slot, let count):
             send(host.hello) { [self] in
                 receive(N64HandshakeExchange.responseSize) { [self] response in
-                    guard case .host(var current, _, _) = role, let proof = current.accept(response),
+                    guard case .host(var current, _, _, _) = role, let proof = current.accept(response),
                           let keys = current.trafficKeys
                     else { finish(.failure(Failure.authentication)); return }
-                    send(proof) { [self] in finish(.success(.init(session: session, guestSlot: slot, trafficKeys: keys))) }
+                    send(proof) { [self] in finish(.success(.init(session: session, guestSlot: slot, playerCount: count, trafficKeys: keys))) }
                 }
             }
         case .guest:
@@ -116,7 +117,7 @@ final class N64HandshakeChannel: @unchecked Sendable {
                     receive(N64HandshakeExchange.finishSize) { [self] proof in
                         var current = pending.guest
                         guard current.verifyFinish(proof), let keys = current.trafficKeys else { finish(.failure(Failure.authentication)); return }
-                        finish(.success(.init(session: current.session, guestSlot: current.assignedSlot, trafficKeys: keys)))
+                        finish(.success(.init(session: current.session, guestSlot: current.assignedSlot, playerCount: current.playerCount, trafficKeys: keys)))
                     }
                 }
             }
