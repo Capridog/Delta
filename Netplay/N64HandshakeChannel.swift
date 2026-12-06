@@ -5,16 +5,17 @@ import CryptoKit
 
 // One-shot exchange on a new, unstarted connection. Owns its serial queue.
 // The successful caller receives the still-open connection and must install
-// its own lifecycle handler. Application data is not yet encrypted.
+// its own lifecycle handler and use the derived directional keys for protected records.
 final class N64HandshakeChannel: @unchecked Sendable {
     struct Peer: Sendable {
         let session: UInt64
         let guestSlot: UInt8
+        let trafficKeys: N64RoomHandshake.TrafficKeys
     }
     enum Failure: Error { case authentication, disconnected, timeout }
     typealias Completion = @Sendable (Result<Peer, Error>) -> Void
     private enum Role {
-        case host(N64HandshakeExchange.Host, Peer)
+        case host(N64HandshakeExchange.Host, UInt64, UInt8)
         case guest(Data, SymmetricKey)
     }
 
@@ -39,7 +40,7 @@ final class N64HandshakeChannel: @unchecked Sendable {
             completion(.failure(Failure.authentication))
             return
         }
-        N64HandshakeChannel(connection: connection, role: .host(host, .init(session: session, guestSlot: slot)),
+        N64HandshakeChannel(connection: connection, role: .host(host, session, slot),
             completion: completion).start()
     }
 
@@ -95,12 +96,13 @@ final class N64HandshakeChannel: @unchecked Sendable {
 
     private func beginExchange() {
         switch role {
-        case .host(let host, let peer):
+        case .host(let host, let session, let slot):
             send(host.hello) { [self] in
                 receive(N64HandshakeExchange.responseSize) { [self] response in
-                    guard case .host(var current, _) = role, let proof = current.accept(response)
+                    guard case .host(var current, _, _) = role, let proof = current.accept(response),
+                          let keys = current.trafficKeys
                     else { finish(.failure(Failure.authentication)); return }
-                    send(proof) { [self] in finish(.success(peer)) }
+                    send(proof) { [self] in finish(.success(.init(session: session, guestSlot: slot, trafficKeys: keys))) }
                 }
             }
         case .guest:
@@ -113,8 +115,8 @@ final class N64HandshakeChannel: @unchecked Sendable {
                 send(guest.response) { [self] in
                     receive(N64HandshakeExchange.finishSize) { [self] proof in
                         var current = pending.guest
-                        guard current.verifyFinish(proof) else { finish(.failure(Failure.authentication)); return }
-                        finish(.success(.init(session: current.session, guestSlot: current.assignedSlot)))
+                        guard current.verifyFinish(proof), let keys = current.trafficKeys else { finish(.failure(Failure.authentication)); return }
+                        finish(.success(.init(session: current.session, guestSlot: current.assignedSlot, trafficKeys: keys)))
                     }
                 }
             }
