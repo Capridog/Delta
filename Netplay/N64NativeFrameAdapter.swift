@@ -27,6 +27,14 @@ struct N64NativeFrameAdapter {
         }
     }
 
+    func sampleLocalControls() -> N64TwoPlayerSession.Controls {
+        let bytes = Array(bridge.netplayLocalControls())
+        // The patched native bridge always returns four bytes.
+        guard bytes.count == 4 else { return .init(buttons: 0xFFFF, x: 0, y: 0) }
+        return .init(buttons: (UInt16(bytes[0]) << 8) | UInt16(bytes[1]),
+                     x: Int8(bitPattern: bytes[2]), y: Int8(bitPattern: bytes[3]))
+    }
+
     func execute(_ inputs: [N64FrameInput]) -> Bool {
         guard let snapshot = N64BridgeSnapshot.encode(inputs) else { return false }
         return bridge.runNetplayFrame(snapshot: Data(snapshot))
