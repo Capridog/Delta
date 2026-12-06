@@ -88,7 +88,7 @@ jobs:
       - name: Compile and run continuous encrypted session tests
         run: |
           set -o pipefail
-          xcrun swiftc -swift-version 6 Netplay/N64FrameGate.swift Netplay/N64InputPacket.swift Netplay/N64TCPTransport.swift Netplay/N64RoomHandshake.swift Netplay/N64HandshakeExchange.swift Netplay/N64HandshakeChannel.swift Netplay/N64Lobby.swift Netplay/N64SessionDriver.swift Netplay/N64BridgeSnapshot.swift Netplay/N64FrameBatch.swift Netplay/N64ProtectedRecords.swift Netplay/N64SecureTransport.swift Netplay/N64FrameMailbox.swift Netplay/N64TwoPlayerSession.swift Netplay/ContinuousTests/main.swift -o "$RUNNER_TEMP/netplay-continuous-tests"
+          xcrun swiftc -swift-version 6 Netplay/N64FrameGate.swift Netplay/N64InputPacket.swift Netplay/N64TCPTransport.swift Netplay/N64RoomHandshake.swift Netplay/N64HandshakeExchange.swift Netplay/N64HandshakeChannel.swift Netplay/N64Lobby.swift Netplay/N64SessionDriver.swift Netplay/N64BridgeSnapshot.swift Netplay/N64FrameBatch.swift Netplay/N64ProtectedRecords.swift Netplay/N64SecureTransport.swift Netplay/N64FrameMailbox.swift Netplay/N64TwoPlayerSession.swift Netplay/N64LaunchBarrier.swift Netplay/ContinuousTests/main.swift -o "$RUNNER_TEMP/netplay-continuous-tests"
           "$RUNNER_TEMP/netplay-continuous-tests" 2>&1 | tee netplay-continuous.log
       - name: Compile and run N64 ROM compatibility tests
         run: |
