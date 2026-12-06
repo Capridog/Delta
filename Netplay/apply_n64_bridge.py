@@ -16,6 +16,31 @@ def replace_once(old, new):
         raise SystemExit(f"Bridge anchor not unique: {old[:100]}")
     text = text.replace(old, new, 1)
 
+# Factor stock polling into a shared local-input reader. Serialize input writers
+# and readers; the local sampler must ignore the current remote frame snapshot.
+replace_once("static void MupenGetKeys(int Control, BUTTONS *Keys)\\n{", """static void DeltaNetplayReadLocalKeys(int Control, BUTTONS *Keys)
+{
+    @synchronized (N64EmulatorBridge.sharedBridge)
+    {""")
+replace_once("static void MupenInitiateControllers (CONTROL_INFO ControlInfo)", """static void MupenGetKeys(int Control, BUTTONS *Keys)
+{
+    DeltaNetplayReadLocalKeys(Control, Keys);
+}
+
+static void MupenInitiateControllers (CONTROL_INFO ControlInfo)""")
+replace_once("        Keys->Y_AXIS = 0.0;\\n    }\\n}", """        Keys->Y_AXIS = 0.0;
+    }
+    }
+}""")
+replace_once("    inputs[playerIndex][input] = value;", """    @synchronized (self)
+    {
+        inputs[playerIndex][input] = value;
+    }""")
+replace_once("    inputs[playerIndex][input] = 0;", """    @synchronized (self)
+    {
+        inputs[playerIndex][input] = 0;
+    }""")
+
 # Separate immutable snapshot, only active during the explicit netplay frame call.
 replace_once("@implementation N64EmulatorBridge", """// Netplay snapshots are synchronized independently from normal controller input.
 static NSData *DeltaNetplayFrameSnapshot = nil;
@@ -57,7 +82,25 @@ replace_once("static void MupenGetKeys(int Control, BUTTONS *Keys)\n{", """stati
         }
     }""")
 
-replace_once("#pragma mark - Inputs -", """// Only the exclusive emulation scheduler may call this method, while the
+replace_once("#pragma mark - Inputs -", """// Read the real local controller (not the synchronized snapshot).
+- (NSData *)deltaNetplayLocalControls
+{
+    BUTTONS keys = {0};
+    DeltaNetplayReadLocalKeys(0, &keys);
+    uint16_t mask =
+        (keys.R_DPAD ? 1u << 0 : 0) | (keys.L_DPAD ? 1u << 1 : 0) |
+        (keys.D_DPAD ? 1u << 2 : 0) | (keys.U_DPAD ? 1u << 3 : 0) |
+        (keys.START_BUTTON ? 1u << 4 : 0) | (keys.Z_TRIG ? 1u << 5 : 0) |
+        (keys.B_BUTTON ? 1u << 6 : 0) | (keys.A_BUTTON ? 1u << 7 : 0) |
+        (keys.R_CBUTTON ? 1u << 8 : 0) | (keys.L_CBUTTON ? 1u << 9 : 0) |
+        (keys.D_CBUTTON ? 1u << 10 : 0) | (keys.U_CBUTTON ? 1u << 11 : 0) |
+        (keys.R_TRIG ? 1u << 12 : 0) | (keys.L_TRIG ? 1u << 13 : 0);
+    uint8_t bytes[] = { (uint8_t)(mask >> 8), (uint8_t)mask,
+                        (uint8_t)keys.X_AXIS, (uint8_t)keys.Y_AXIS };
+    return [NSData dataWithBytes:bytes length:sizeof(bytes)];
+}
+
+// Only the exclusive emulation scheduler may call this method, while the
 // existing frame barrier is parked. Not exposed to the shipping app yet.
 - (BOOL)deltaNetplayRunFrameWithSnapshot:(NSData *)snapshot
 {
@@ -96,6 +139,7 @@ header_text = header_text.replace(anchor, anchor + """
 // Experimental: only call while holding exclusive ownership of the core's
 // frame scheduler. The ordinary DeltaCore frame loop must not run concurrently.
 - (BOOL)deltaNetplayRunFrameWithSnapshot:(NSData *)snapshot NS_SWIFT_NAME(runNetplayFrame(snapshot:));
+- (NSData *)deltaNetplayLocalControls NS_SWIFT_NAME(netplayLocalControls());
 """, 1)
 header.write_text(header_text)
 print("Applied experimental N64 frame snapshot hook and typed bridge declaration")
