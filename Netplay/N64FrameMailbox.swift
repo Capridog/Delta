@@ -32,6 +32,19 @@ final class N64FrameMailbox: @unchecked Sendable {
         return .accepted
     }
 
+    // One producer owns each mailbox. This status is advisory; offer still validates.
+    var canOffer: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return !stopped && queue.count < capacity
+    }
+
+    var isStopped: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return stopped
+    }
+
     func poll() -> Poll {
         lock.lock()
         defer { lock.unlock() }
