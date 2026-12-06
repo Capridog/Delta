@@ -11,7 +11,7 @@ final class N64TwoPlayerSession: @unchecked Sendable {
         let y: Int8
     }
     enum Side: Sendable { case host, guest }
-    enum Failure: Error { case invalidInput, protocolViolation, mailboxStopped, closed }
+    enum Failure: Error { case invalidInput, protocolViolation, mailboxStopped, consumerStalled, closed }
     let mailbox: N64FrameMailbox
     private let queue = DispatchQueue(label: "DeltaNetplay.two-player-session")
     private let transport: N64SecureTransport
@@ -24,6 +24,8 @@ final class N64TwoPlayerSession: @unchecked Sendable {
     private var timer: DispatchSourceTimer?
     private var busy = false
     private var ended = false
+    private var blockedSince: UInt64?
+    private let consumerTimeoutNanoseconds: UInt64 = 5_000_000_000
 
     init?(side: Side, peer: N64HandshakeChannel.Peer, transport: N64SecureTransport,
           sample: @escaping @Sendable () -> Controls, onEnd: @escaping @Sendable (Error) -> Void) {
@@ -73,7 +75,21 @@ final class N64TwoPlayerSession: @unchecked Sendable {
     private func pump() {
         guard !ended else { return }
         guard !mailbox.isStopped else { end(Failure.mailboxStopped); return }
-        guard !busy, mailbox.canOffer else { return }
+        guard !busy else { return }
+        // A full mailbox is normal backpressure, but an emulator that stops
+        // consuming frames must not leave its peer connected indefinitely.
+        let now = DispatchTime.now().uptimeNanoseconds
+        guard mailbox.canOffer else {
+            if let since = blockedSince {
+                if now >= since && now - since >= consumerTimeoutNanoseconds {
+                    end(Failure.consumerStalled)
+                }
+            } else {
+                blockedSince = now
+            }
+            return
+        }
+        blockedSince = nil
         busy = true
         let controls = sample()
         guard controls.buttons & 0xC000 == 0 else { end(Failure.invalidInput); return }
