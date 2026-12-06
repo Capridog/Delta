@@ -27,7 +27,7 @@ final class N64TwoPlayerSession: @unchecked Sendable {
 
     init?(side: Side, peer: N64HandshakeChannel.Peer, transport: N64SecureTransport,
           sample: @escaping @Sendable () -> Controls, onEnd: @escaping @Sendable (Error) -> Void) {
-        guard peer.session != 0, peer.guestSlot == 1,
+        guard peer.session != 0, peer.guestSlot == 1, peer.playerCount == 2,
               let mailbox = N64FrameMailbox(playerCount: 2, capacity: 1) else { return nil }
         self.side = side
         self.session = peer.session
