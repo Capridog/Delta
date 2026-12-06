@@ -32,38 +32,32 @@ let digest = Data(SHA256.hash(data: Data("continuous fixture".utf8)))
 let parameters = N64TCPTransport.parameters()
 parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
 let listener = try NWListener(using: parameters)
-listener.newConnectionHandler = { connection in
-    N64HandshakeChannel.host(connection: connection, session: 15, playerCount: 2, slot: 1, digest: digest, secret: secret) { result in
-        guard case .success(let peer) = result else { fatalError("host handshake: \(result)") }
-        let transport = N64SecureTransport(connection: connection, peer: peer, side: .host)
-        let session = N64TwoPlayerSession(side: .host, peer: peer, transport: transport,
-            sample: { .init(buttons: 128, x: -45, y: 64) },
-            onEnd: { print("host ended: \($0)") })!
-        N64LaunchBarrier.host(transport: transport) { error in
+let hostRoom = N64RoomConnection()
+let guestRoom = N64RoomConnection()
+hostRoom.host(listener: listener, digest: digest, secret: secret, onListening: { port in
+    let connection = NWConnection(host: "127.0.0.1", port: port, using: N64TCPTransport.parameters())
+    guestRoom.join(connection: connection, digest: digest, secret: importedSecret) { result in
+        guard case .success(let connected) = result else { fatalError("guest room: \(result)") }
+        let session = N64TwoPlayerSession(side: .guest, peer: connected.peer, transport: connected.transport,
+            sample: { .init(buttons: 64, x: 30, y: -50) },
+            onEnd: { print("guest ended: \($0)") })!
+        N64LaunchBarrier.guest(transport: connected.transport) { error in
             precondition(error == nil)
-            hosts.add(session)
+            guests.add(session)
             ready.signal()
         }
     }
-}
-listener.stateUpdateHandler = { state in
-    if case .ready = state {
-        let connection = NWConnection(host: "127.0.0.1", port: listener.port!, using: N64TCPTransport.parameters())
-        N64HandshakeChannel.guest(connection: connection, digest: digest, secret: importedSecret) { result in
-            guard case .success(let peer) = result else { fatalError("guest handshake: \(result)") }
-            let transport = N64SecureTransport(connection: connection, peer: peer, side: .guest)
-            let session = N64TwoPlayerSession(side: .guest, peer: peer, transport: transport,
-                sample: { .init(buttons: 64, x: 30, y: -50) },
-                onEnd: { print("guest ended: \($0)") })!
-            N64LaunchBarrier.guest(transport: transport) { error in
-                precondition(error == nil)
-                guests.add(session)
-                ready.signal()
-            }
-        }
-    } else if case .failed(let error) = state { fatalError("listener: \(error)") }
-}
-listener.start(queue: queue)
+}, completion: { result in
+    guard case .success(let connected) = result else { fatalError("host room: \(result)") }
+    let session = N64TwoPlayerSession(side: .host, peer: connected.peer, transport: connected.transport,
+        sample: { .init(buttons: 128, x: -45, y: 64) },
+        onEnd: { print("host ended: \($0)") })!
+    N64LaunchBarrier.host(transport: connected.transport) { error in
+        precondition(error == nil)
+        hosts.add(session)
+        ready.signal()
+    }
+})
 precondition(ready.wait(timeout: .now() + 15) == .success)
 precondition(ready.wait(timeout: .now() + 15) == .success)
 let host = hosts.all()[0]
