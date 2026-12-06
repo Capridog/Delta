@@ -18,7 +18,7 @@ def replace_once(old, new):
 
 # Factor stock polling into a shared local-input reader. Serialize input writers
 # and readers; the local sampler must ignore the current remote frame snapshot.
-replace_once("static void MupenGetKeys(int Control, BUTTONS *Keys)\\n{", """static void DeltaNetplayReadLocalKeys(int Control, BUTTONS *Keys)
+replace_once("static void MupenGetKeys(int Control, BUTTONS *Keys)\n{", """static void DeltaNetplayReadLocalKeys(int Control, BUTTONS *Keys)
 {
     @synchronized (N64EmulatorBridge.sharedBridge)
     {""")
@@ -28,7 +28,7 @@ replace_once("static void MupenInitiateControllers (CONTROL_INFO ControlInfo)", 
 }
 
 static void MupenInitiateControllers (CONTROL_INFO ControlInfo)""")
-replace_once("        Keys->Y_AXIS = 0.0;\\n    }\\n}", """        Keys->Y_AXIS = 0.0;
+replace_once("        Keys->Y_AXIS = 0.0;\n    }\n}", """        Keys->Y_AXIS = 0.0;
     }
     }
 }""")
@@ -149,7 +149,7 @@ replace_once("#pragma mark - Game Saves -", """- (BOOL)deltaNetplaySetScratchDir
 
 #pragma mark - Game Saves -""")
 replace_once("    NSURL *gameSaveDirectoryURL = [N64EmulatorBridge.coreDirectoryURL URLByAppendingPathComponent:@\"Saves\" isDirectory:YES];", """    NSURL *gameSaveDirectoryURL = DeltaNetplayScratchDirectory ?: [N64EmulatorBridge.coreDirectoryURL URLByAppendingPathComponent:@"Saves" isDirectory:YES];""")
-replace_once("    self.running = NO;\\n}\\n\\n- (void)pause", """    self.running = NO;
+replace_once("    self.running = NO;\n}\n\n- (void)pause", """    self.running = NO;
     DeltaNetplayScratchDirectory = nil;
 }
 
