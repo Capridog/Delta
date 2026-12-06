@@ -91,12 +91,13 @@ while hostCount < 120 || guestCount < 120 {
     // Simulate a consumer slower than the producer and varying frame intervals.
     Thread.sleep(forTimeInterval: 0.004)
 }
+// Only one participant leaves. The other must detect the disconnect even
+// if its last frame is sitting in a full mailbox.
 host.stop()
-guest.stop()
 listener.cancel()
-let shutdown = Date().addingTimeInterval(2)
+let shutdown = Date().addingTimeInterval(8)
 while !host.mailbox.isStopped || !guest.mailbox.isStopped {
     precondition(Date() < shutdown, "shutdown stalled")
     Thread.sleep(forTimeInterval: 0.005)
 }
-print("Continuous encrypted session passed: 120 matching frames on both mailboxes, backpressure, shutdown")
+print("Continuous encrypted session passed: 120 matching frames on both mailboxes, backpressure, unilateral disconnect")
