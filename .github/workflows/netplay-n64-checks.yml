@@ -124,6 +124,17 @@ jobs:
             sed -n '370,585p' 'Cores/DeltaCore/DeltaCore/Emulator Core/EmulatorCore.swift'
           } > netplay-core-audit.txt
           cat netplay-core-audit.txt
+      - name: Verify native patch application against pinned cores
+        run: |
+          set -o pipefail
+          {
+            python3 Netplay/apply_n64_bridge.py
+            python3 Netplay/apply_delta_scheduler.py
+            git -C Cores/N64DeltaCore diff --check
+            git -C Cores/DeltaCore diff --check
+            git -C Cores/N64DeltaCore diff --stat
+            git -C Cores/DeltaCore diff --stat
+          } 2>&1 | tee netplay-native-patch.log
       - name: Upload test and source audit
         if: always()
         uses: actions/upload-artifact@v4
@@ -149,4 +160,5 @@ jobs:
             netplay-nearby.log
             netplay-browser-ui.log
             netplay-core-audit.txt
+            netplay-native-patch.log
           if-no-files-found: ignore
