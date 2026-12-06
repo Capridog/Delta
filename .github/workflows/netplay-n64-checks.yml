@@ -1,0 +1,45 @@
+name: N64 netplay prototype checks
+on:
+  push:
+    branches: [netplay/n64-lan]
+    paths:
+      - 'Netplay/**'
+      - '.github/workflows/netplay-n64-checks.yml'
+permissions:
+  contents: read
+jobs:
+  prototype:
+    runs-on: xcode-27
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compile and run frame synchronization tests
+        run: |
+          set -o pipefail
+          xcrun swiftc -swift-version 6 Netplay/N64FrameGate.swift Netplay/Tests/main.swift -o "$RUNNER_TEMP/netplay-tests"
+          "$RUNNER_TEMP/netplay-tests" | tee netplay-tests.log
+      - name: Inspect pinned N64 core integration points
+        run: |
+          git config --global url.https://github.com/.insteadOf git@github.com:
+          git config --global --add url.https://github.com/.insteadOf ssh://git@github.com/
+          git submodule update --init --recursive Cores/N64DeltaCore Cores/DeltaCore
+          {
+            git submodule status --recursive Cores/N64DeltaCore Cores/DeltaCore
+            echo '=== Mupen64Plus netplay / frame callbacks ==='
+            git -C Cores/N64DeltaCore/Mupen64Plus/mupen64plus-core grep -n -i -E 'M64CMD_(NETPLAY|ADVANCE_FRAME|SET_FRAME_CALLBACK)|netplay_(init|read|send|sync|register)|new_vi' -- src || true
+            echo '=== N64 bridge input / frame hooks ==='
+            git -C Cores/N64DeltaCore grep -n -i -E 'runFrame|executeFrame|activateInput|deactivateInput|GetKeys|CoreDoCommand|NETPLAY' -- '*.m' '*.mm' '*.h' '*.swift' '*.c' '*.cpp' || true
+            echo '=== DeltaCore scheduling ==='
+            git -C Cores/DeltaCore grep -n -i -E 'runFrame|executeFrame|activateInput|deactivateInput|frameDuration|emulationQueue' -- '*.swift' '*.h' '*.m' '*.mm' || true
+          } > netplay-core-audit.txt
+      - name: Upload test and source audit
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: netplay-prototype-diagnostics
+          path: |
+            netplay-tests.log
+            netplay-core-audit.txt
+          if-no-files-found: ignore
