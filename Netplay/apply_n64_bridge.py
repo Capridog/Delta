@@ -128,6 +128,28 @@ replace_once("#pragma mark - Inputs -", """// Read the real local controller (no
 }
 
 #pragma mark - Inputs -""")
+# Redirect native save backing files, including controller accessories, to a
+# private session directory. Only set this before starting the stopped core.
+replace_once("static NSData *DeltaNetplayFrameSnapshot = nil;", """static NSData *DeltaNetplayFrameSnapshot = nil;
+static NSURL *DeltaNetplayScratchDirectory = nil;""")
+replace_once("#pragma mark - Game Saves -", """- (BOOL)deltaNetplaySetScratchDirectory:(NSURL *)directory
+{
+    if (self.isRunning || !directory.isFileURL) return NO;
+    BOOL isDirectory = NO;
+    if (![[NSFileManager defaultManager] fileExistsAtPath:directory.path isDirectory:&isDirectory] || !isDirectory) return NO;
+    DeltaNetplayScratchDirectory = [directory copy];
+    return YES;
+}
+
+#pragma mark - Game Saves -""")
+replace_once("    NSURL *gameSaveDirectoryURL = [N64EmulatorBridge.coreDirectoryURL URLByAppendingPathComponent:@\"Saves\" isDirectory:YES];", """    NSURL *gameSaveDirectoryURL = DeltaNetplayScratchDirectory ?: [N64EmulatorBridge.coreDirectoryURL URLByAppendingPathComponent:@"Saves" isDirectory:YES];""")
+replace_once("    self.running = NO;\\n}\\n\\n- (void)pause", """    self.running = NO;
+    DeltaNetplayScratchDirectory = nil;
+}
+
+- (void)pause""")
+# Avoid an out-of-bounds read if a corrupt or truncated cartridge save exists.
+replace_once("    if (saveData == nil)", "    if (saveData == nil || saveData.length != storage->size)")
 path.write_text(text)
 
 header = path.with_suffix(".h")
@@ -140,6 +162,7 @@ header_text = header_text.replace(anchor, anchor + """
 // frame scheduler. The ordinary DeltaCore frame loop must not run concurrently.
 - (BOOL)deltaNetplayRunFrameWithSnapshot:(NSData *)snapshot NS_SWIFT_NAME(runNetplayFrame(snapshot:));
 - (NSData *)deltaNetplayLocalControls NS_SWIFT_NAME(netplayLocalControls());
+- (BOOL)deltaNetplaySetScratchDirectory:(NSURL *)directory NS_SWIFT_NAME(setNetplayScratchDirectory(_:));
 """, 1)
 header.write_text(header_text)
 print("Applied experimental N64 frame snapshot hook and typed bridge declaration")
